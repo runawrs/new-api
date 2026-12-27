@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Annual recap": "Annual recap",
+    "View annual recap": "View annual recap",
+    "Unable to confirm. Please retry.": "Unable to confirm. Please retry.",
+    "Wallet limit reached. Try again after spending.": "Wallet limit reached. Try again after spending.",
     "API calls spend your shared quota. Manage or revoke access in Keys.": "API calls spend your shared quota. Manage or revoke access in Keys.",
     "Advanced settings": "Advanced settings",
     "Allow API access": "Allow API access",

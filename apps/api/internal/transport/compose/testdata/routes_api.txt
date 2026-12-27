@@ -167,6 +167,8 @@ GET /api/user/2fa/status
 GET /api/user/:id
 GET /api/user/:id/oauth/bindings
 GET /api/user/aff
+GET /api/user/annual-recap/report
+GET /api/user/annual-recap/status
 GET /api/user/checkin
 GET /api/user/codepay/notify
 GET /api/user/epay/notify
@@ -293,6 +295,8 @@ POST /api/user/2fa/enable
 POST /api/user/2fa/setup
 POST /api/user/aff_transfer
 POST /api/user/amount
+POST /api/user/annual-recap/claim
+POST /api/user/annual-recap/seen
 POST /api/user/auth/logout
 POST /api/user/auth/refresh
 POST /api/user/checkin

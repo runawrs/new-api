@@ -1,0 +1,2240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>年度回响 · 陨星与奖励礼盒</title>
+  <style>
+    :root {
+      --bg-void: #05070c;
+      --ink-primary: #f4f7ff;
+      --ink-secondary: rgba(226, 234, 248, 0.74);
+      --ink-muted: rgba(206, 220, 245, 0.46);
+      --hairline: rgba(255, 255, 255, 0.14);
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-void);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    /* z-index: 1 | Fullscreen Deep-Space & World-Space Meteor Canvas */
+    #space-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 1;
+      background-color: var(--bg-void);
+    }
+
+    /* z-index: 2 | Locked 0deg Model-Driven SVG Full-Screen Soft Expansion */
+    #explosion-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .spark-wave {
+      position: fixed;
+      left: 50%;
+      top: 75%;
+      width: 512px;
+      height: 512px;
+      margin-left: -256px;
+      margin-top: -256px;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate3d(0, 0, 0) scale(0.04);
+      will-change: transform, opacity;
+      transform-origin: center center;
+    }
+
+    .spark-wave svg,
+    .spark-wave img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      object-fit: contain;
+    }
+
+    .spark-wave.is-mono {
+      color: #ffffff;
+    }
+
+    .spark-wave.is-mono img {
+      filter: brightness(0) invert(1);
+    }
+
+    /* z-index: 3 | Strict 3-Row Full-Viewport Grid (Guarantees Zero Overlap) */
+    #ui-grid {
+      position: fixed;
+      inset: 0;
+      z-index: 3;
+      display: grid;
+      grid-template-rows: clamp(148px, 25vh, 215px) minmax(0, 1fr) 82px;
+      width: 100%;
+      height: 100%;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    #ui-grid.clickable {
+      cursor: pointer;
+    }
+
+    /* ROW 1: Top Safe Band (Meteor / Cross-Star + Subtle Top-Right Controls) */
+    #top-safe-band {
+      grid-row: 1;
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: clamp(18px, 3vh, 28px) clamp(20px, 4vw, 36px);
+      pointer-events: none;
+    }
+
+    .top-pill-btn {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--ink-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      padding: 8px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-4px);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: opacity 0.4s ease, transform 0.4s ease, background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .top-pill-btn.visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+
+    .top-pill-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+    }
+
+    /* ROW 2: Middle Stage (Strict Single-View Mount) */
+    #stage-mount {
+      grid-row: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      padding: 0 clamp(24px, 7vw, 64px);
+      overflow: hidden;
+    }
+
+    #stage-mount.leaving {
+      opacity: 0;
+      transform: translateY(-10px);
+      transition: opacity 0.24s ease, transform 0.24s ease;
+    }
+
+    /* COVER / PROLOGUE VIEW */
+    .cover-view {
+      width: 100%;
+      max-width: 520px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      animation: viewEnter 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .cover-year {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      letter-spacing: 0.34em;
+      color: var(--ink-muted);
+      margin-bottom: 16px;
+    }
+
+    .cover-title {
+      font-size: clamp(32px, 6.2vw, 48px);
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      line-height: 1.2;
+      color: var(--ink-primary);
+      margin-bottom: 14px;
+    }
+
+    .cover-sub {
+      font-size: clamp(14px, 2.2vw, 15.5px);
+      line-height: 1.8;
+      color: var(--ink-secondary);
+      max-width: 340px;
+      margin-bottom: 36px;
+    }
+
+    .start-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      letter-spacing: 0.16em;
+      padding: 13px 32px;
+      border-radius: 999px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: background 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
+    }
+
+    .start-btn:hover {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: rgba(255, 255, 255, 0.44);
+    }
+
+    .start-btn:active {
+      transform: scale(0.97);
+    }
+
+    /* COMPACT EDITORIAL SLIDE VIEW (No Chapter Number Line) */
+    .slide-view {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      text-align: left;
+      animation: viewEnter 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .slide-lead {
+      font-size: clamp(15px, 2.5vw, 18px);
+      font-weight: 400;
+      line-height: 1.7;
+      color: var(--ink-secondary);
+      min-height: 1.7em;
+      margin-bottom: 12px;
+    }
+
+    .slide-hero {
+      font-size: clamp(32px, 7.2vw, 56px);
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      line-height: 1.18;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+      text-shadow: 0 0 28px rgba(210, 230, 255, 0.22);
+      min-height: 1.22em;
+      margin-bottom: 16px;
+      word-break: break-word;
+    }
+
+    .slide-closing {
+      font-size: clamp(14.5px, 2.3vw, 16px);
+      line-height: 1.8;
+      color: var(--ink-secondary);
+      min-height: 1.8em;
+    }
+
+    /* Paired Secondary Metrics (Compacts 9 clicks -> 4 clicks cleanly) */
+    .sub-metrics {
+      width: 100%;
+      margin-top: 22px;
+      padding-top: 16px;
+      border-top: 1px solid var(--hairline);
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px 24px;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .sub-metrics.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .sub-metric-item {
+      padding-left: 12px;
+      border-left: 2px solid rgba(255, 255, 255, 0.22);
+    }
+
+    .sub-metric-label {
+      font-size: 11.5px;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+      margin-bottom: 5px;
+    }
+
+    .sub-metric-val {
+      font-size: clamp(17px, 3.2vw, 22px);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+      line-height: 1.25;
+    }
+
+    .slide-footnote {
+      margin-top: 14px;
+      font-size: 11.5px;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      opacity: 0;
+      transition: opacity 0.45s ease 0.1s;
+    }
+
+    .slide-footnote.visible {
+      opacity: 1;
+    }
+
+    .pop-char {
+      display: inline-block;
+      opacity: 0;
+      transform: translateY(8px) scale(0.86);
+      animation: charPopIn 0.22s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+      white-space: pre;
+    }
+
+    .pop-char.instant {
+      animation: none;
+      opacity: 1;
+      transform: none;
+    }
+
+    @keyframes charPopIn {
+      0% {
+        opacity: 0;
+        transform: translateY(8px) scale(0.86);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @keyframes viewEnter {
+      0% {
+        opacity: 0;
+        transform: translateY(12px);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* FINALE: FESTIVE LACQUER GIFT BOX + BORDERLESS FLOATING SLOT-ROLL QUOTA */
+    .finale-view {
+      width: 100%;
+      max-width: 460px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 16px;
+    }
+
+    /* Borderless Floating Rolling Quota Display (No Slot Machine Frame) */
+    #quota-reveal {
+      width: 100%;
+      max-height: 0;
+      opacity: 0;
+      overflow: hidden;
+      transform: translateY(18px);
+      transition:
+        max-height 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.48s ease 0.08s,
+        transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
+    }
+
+    #quota-reveal.revealed {
+      max-height: 190px;
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .quota-kicker {
+      font-size: 12px;
+      letter-spacing: 0.24em;
+      color: var(--ink-muted);
+      margin-bottom: 10px;
+    }
+
+    .quota-roller {
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      font-family: var(--font-sans);
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+      --digit-h: clamp(46px, 11vw, 72px);
+      --digit-size: clamp(42px, 10vw, 66px);
+      line-height: var(--digit-h);
+      transition: filter 0.35s ease, transform 0.35s cubic-bezier(0.22, 1.4, 0.36, 1);
+    }
+
+    .quota-roller.settled {
+      filter: drop-shadow(0 0 24px rgba(255, 255, 255, 0.34));
+    }
+
+    .quota-currency {
+      font-size: clamp(22px, 5vw, 32px);
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.78);
+      margin-right: 6px;
+      transform: translateY(-4px);
+    }
+
+    .quota-unit {
+      font-size: clamp(13px, 2.8vw, 15px);
+      font-weight: 400;
+      letter-spacing: 0.12em;
+      color: var(--ink-muted);
+      margin-left: 8px;
+    }
+
+    /* Vertical Reel Window with Top/Bottom Fade Mask (Zero Borders) */
+    .reel-window {
+      display: inline-block;
+      height: var(--digit-h);
+      overflow: hidden;
+      vertical-align: bottom;
+      -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        #000 18%,
+        #000 82%,
+        transparent 100%
+      );
+      mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        #000 18%,
+        #000 82%,
+        transparent 100%
+      );
+    }
+
+    .reel-track {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      will-change: transform, filter;
+      transform: translate3d(0, 0, 0);
+    }
+
+    .reel-cell {
+      height: var(--digit-h);
+      line-height: var(--digit-h);
+      font-size: var(--digit-size);
+      font-weight: 680;
+      letter-spacing: -0.02em;
+      min-width: 0.62em;
+      text-align: center;
+    }
+
+    .reel-static {
+      display: inline-block;
+      height: var(--digit-h);
+      line-height: var(--digit-h);
+      font-size: var(--digit-size);
+      font-weight: 600;
+      padding: 0 1px;
+      color: rgba(255, 255, 255, 0.85);
+      vertical-align: bottom;
+    }
+
+    .quota-sub {
+      margin-top: 8px;
+      font-size: 12.5px;
+      letter-spacing: 0.08em;
+      color: var(--ink-secondary);
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 0.45s ease, transform 0.45s ease;
+    }
+
+    .quota-sub.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Standalone Festive Lacquer-Red & Champagne-Gold Gift Box */
+    .gift-btn {
+      position: relative;
+      background: transparent;
+      border: none;
+      padding: 10px;
+      cursor: pointer;
+      outline: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: giftElasticPop 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .gift-btn.floating .gift-svg {
+      animation: giftFloat 3.6s ease-in-out infinite;
+    }
+
+    .gift-btn:active .gift-svg {
+      transform: scale(0.96);
+    }
+
+    .gift-svg {
+      width: clamp(132px, 30vw, 166px);
+      height: clamp(132px, 30vw, 166px);
+      overflow: visible;
+      filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.68));
+      transition: transform 0.25s ease;
+    }
+
+    .gift-lid {
+      transform-origin: 90px 72px;
+      transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .gift-seam-glow {
+      opacity: 0.42;
+      transition: opacity 0.6s ease;
+    }
+
+    .gift-btn.opened {
+      cursor: default;
+      animation: none;
+    }
+
+    .gift-btn.opened .gift-lid {
+      transform: translateY(-28px) rotate(-9deg);
+    }
+
+    .gift-btn.opened .gift-seam-glow {
+      opacity: 0.96;
+    }
+
+    .gift-caption {
+      font-size: 13px;
+      letter-spacing: 0.16em;
+      color: var(--ink-muted);
+      transition: opacity 0.35s ease;
+    }
+
+    @keyframes giftElasticPop {
+      0%   { opacity: 0; transform: scale(0) rotate(-5deg); }
+      48%  { opacity: 1; transform: scale(1.12) rotate(2.5deg); }
+      72%  { opacity: 1; transform: scale(0.96) rotate(-1deg); }
+      100% { opacity: 1; transform: scale(1) rotate(0deg); }
+    }
+
+    @keyframes giftFloat {
+      0%, 100% { transform: translateY(0); }
+      50%      { transform: translateY(-6px); }
+    }
+
+    /* ROW 3: Bottom Control Band (4-Segment Hairline Progress + Prompt) */
+    #bottom-control-band {
+      grid-row: 3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 0 clamp(24px, 7vw, 64px) 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+    }
+
+    #bottom-control-band.visible {
+      opacity: 1;
+    }
+
+    #progress-bar {
+      width: 100%;
+      max-width: 210px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .prog-seg {
+      height: 2px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      transition: background 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    .prog-seg.done {
+      background: rgba(255, 255, 255, 0.45);
+    }
+
+    .prog-seg.active {
+      background: #ffffff;
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.45);
+    }
+
+    #tap-prompt {
+      font-size: 12px;
+      letter-spacing: 0.2em;
+      color: var(--ink-muted);
+      animation: promptPulse 2.4s ease-in-out infinite;
+    }
+
+    @keyframes promptPulse {
+      0%, 100% { opacity: 0.48; }
+      50%      { opacity: 0.92; }
+    }
+
+    @media (max-width: 480px) {
+      #ui-grid {
+        grid-template-rows: clamp(134px, 23vh, 185px) minmax(0, 1fr) 76px;
+      }
+      .sub-metrics {
+        margin-top: 18px;
+        padding-top: 14px;
+        gap: 12px 16px;
+      }
+      .slide-hero {
+        margin-bottom: 12px;
+      }
+    }
+
+    #receive{cursor:pointer;border-radius:100px;padding:12px 32px;font:500 14px var(--font-sans);color:#0b101b;background:#fcfcff;border:0;box-shadow:0 4px 28px #ccd8ff32;letter-spacing:.14em}
+    #receive:disabled{opacity:.78;cursor:default}
+    button:focus-visible{outline:2px solid white;outline-offset:3px}
+    .slide-hero{overflow-wrap:anywhere;max-width:100%;max-height:32vh;overflow:auto}
+    .finale-view{max-height:100%;overflow:auto}
+    @media(max-height:650px){.gift-svg{max-height:19vh}.finale-view{gap:8px}.gift-btn{padding:0}}
+    @media(prefers-reduced-motion:reduce){.gift-btn,.pop-char{animation-duration:1ms!important}}
+  </style>
+</head>
+<body>
+  <!-- z-index: 1 | World-Space Starfield & Pure-White Meteor Canvas -->
+  <canvas id="space-canvas"></canvas>
+
+  <!-- z-index: 2 | Locked 0deg Model-Driven SVG Full-Screen Soft Expansion -->
+  <div id="explosion-overlay" aria-hidden="true">
+    <div id="wave-echo" class="spark-wave"></div>
+    <div id="wave-main" class="spark-wave"></div>
+  </div>
+
+  <!-- z-index: 3 | Strict 3-Row Full-Viewport Grid -->
+  <div id="ui-grid">
+    <header id="top-safe-band">
+
+      <button id="skip-btn" class="top-pill-btn visible" type="button">跳至礼盒</button>
+      <button id="exit-btn" class="top-pill-btn visible" type="button">关闭</button>
+      <button id="replay-btn" class="top-pill-btn" type="button">重播</button>
+    </header>
+
+    <main id="stage-mount"></main>
+
+    <footer id="bottom-control-band">
+      <div id="progress-bar" aria-hidden="true">
+        <span class="prog-seg" data-idx="0"></span>
+        <span class="prog-seg" data-idx="1"></span>
+        <span class="prog-seg" data-idx="2"></span>
+        <span class="prog-seg" data-idx="3"></span>
+      </div>
+      <div id="tap-prompt">轻触继续</div>
+    </footer>
+  </div>
+
+  <script>
+
+    // This sandbox has no account token. Only its owning window can initialize it.
+    let initialized = false;
+    window.addEventListener('message', (event) => {
+      if (event.source !== parent || event.origin !== new URL(document.baseURI).origin || parent === window || initialized || event.data?.type !== 'annual:init') return;
+      initialized = true;
+      const REPORT_DATA = event.data.report;
+      REPORT_DATA.rewardQuota = { currency: "¥", unit: "额度", amount: REPORT_DATA.amount,
+        kicker: "年度回馈额度", note: "领取后将直接计入账户余额" };
+      const send = type => parent.postMessage({type}, '*');
+      const skip = document.getElementById('skip-btn');
+      document.getElementById('exit-btn').onclick = e => {e.stopPropagation(); send('annual:close')};
+      window.addEventListener('keydown', e => {if(e.key==='Escape') send('annual:close')});
+      skip.onclick = e => {e.stopPropagation(); updateSvgWaves(-1); mountFinaleGiftBox()};
+      let busy = false;
+      function refreshClaim(message) {
+        const b = document.getElementById('receive');
+        if (!b) return;
+        b.textContent = REPORT_DATA.claimed ? "已存入余额" : busy ? "领取中…" : "接收礼包";
+        b.disabled = busy || REPORT_DATA.claimed;
+        const note=document.getElementById('quota-sub');
+        if (note && (message || REPORT_DATA.claimed)) note.textContent=REPORT_DATA.claimed ? '年度心意已到账' : message;
+      }
+      window.addEventListener('message', e => {
+        if (e.source!==parent || e.data?.type!=='annual:result') return;
+        busy=false; REPORT_DATA.claimed=!!e.data.claimed; refreshClaim(e.data.message);
+      });
+      const MODEL_THEMES = {
+        gemini: {
+          label: "Gemini",
+          isMono: false,
+          seamColors: ["#3186FF", "#FC413D", "#FFE432", "#00B95C"],
+          palette: [
+            { r: 49, g: 134, b: 255 },
+            { r: 252, g: 65, b: 61 },
+            { r: 255, g: 228, b: 50 },
+            { r: 0, g: 185, b: 92 },
+            { r: 255, g: 255, b: 255 }
+          ],
+          buildFallbackSvg: (id) => `
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">
+              <defs>
+                <clipPath id="exp-clip-${id}">
+                  <path d="M16 8.016A8.522 8.522 0 008.016 16h-.032A8.521 8.521 0 000 8.016v-.032A8.521 8.521 0 007.984 0h.032A8.522 8.522 0 0016 7.984v.032z" />
+                </clipPath>
+                <filter id="exp-glow-${id}" x="-60%" y="-60%" width="220%" height="220%">
+                  <feGaussianBlur stdDeviation="2.4" />
+                </filter>
+              </defs>
+              <g clip-path="url(#exp-clip-${id})">
+                <rect width="16" height="16" fill="#3186FF" />
+                <g filter="url(#exp-glow-${id})">
+                  <circle cx="8" cy="1.5" r="5.5" fill="#FC413D" />
+                  <circle cx="1.8" cy="8.5" r="5.5" fill="#FFE432" />
+                  <circle cx="6.5" cy="14.5" r="5.2" fill="#00B95C" />
+                  <circle cx="13.5" cy="7.5" r="5.5" fill="#3186FF" />
+                </g>
+              </g>
+            </svg>
+          `
+        },
+        claude: {
+          label: "Claude",
+          isMono: false,
+          seamColors: ["#D97757", "#EFA98B", "#F7D4C0", "#C45D3E"],
+          palette: [
+            { r: 217, g: 119, b: 87 },
+            { r: 239, g: 169, b: 139 },
+            { r: 247, g: 212, b: 192 },
+            { r: 196, g: 93, b: 62 },
+            { r: 255, g: 248, b: 242 }
+          ],
+          buildFallbackSvg: (id) => `
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">
+              <defs>
+                <clipPath id="exp-clip-${id}">
+                  <path d="M8 0.2L9.15 5.45L13.55 2.45L10.55 6.85L15.8 8L10.55 9.15L13.55 13.55L9.15 10.55L8 15.8L6.85 10.55L2.45 13.55L5.45 9.15L0.2 8L5.45 6.85L2.45 2.45L6.85 5.45Z" />
+                </clipPath>
+              </defs>
+              <rect width="16" height="16" fill="#D97757" clip-path="url(#exp-clip-${id})" />
+            </svg>
+          `
+        },
+        openai: {
+          label: "GPT",
+          isMono: true,
+          seamColors: ["#FFFFFF", "#A7F3D0", "#34D399", "#10A37F"],
+          palette: [
+            { r: 255, g: 255, b: 255 },
+            { r: 167, g: 243, b: 208 },
+            { r: 52, g: 211, b: 153 },
+            { r: 16, g: 163, b: 127 },
+            { r: 226, g: 238, b: 255 }
+          ],
+          buildFallbackSvg: () => `
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor">
+              <circle cx="8" cy="8" r="6.5" fill-opacity="0.9" />
+            </svg>
+          `
+        },
+        deepseek: {
+          label: "DeepSeek",
+          isMono: false,
+          seamColors: ["#4D6BFE", "#60A5FA", "#38BDF8", "#1D4ED8"],
+          palette: [
+            { r: 77, g: 107, b: 254 },
+            { r: 96, g: 165, b: 250 },
+            { r: 56, g: 189, b: 248 },
+            { r: 29, g: 78, b: 216 },
+            { r: 240, g: 249, b: 255 }
+          ],
+          buildFallbackSvg: () => `
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">
+              <circle cx="8" cy="8" r="6.5" fill="#4D6BFE" />
+            </svg>
+          `
+        }
+      };
+
+      MODEL_THEMES.star = {
+        ...MODEL_THEMES.gemini, palette:[{r:247,g:249,b:255},{r:185,g:197,b:239}],
+        seamColors:["#fff","#cad8ff","#b8cbef","#fff"],
+        buildFallbackSvg:()=>'<svg viewBox="0 0 100 100" fill="white"><path d="M0 50Q49 49 50 0Q51 49 100 50Q51 51 50 100Q49 51 0 50"/></svg>'
+      };
+      const activeModelKey = Object.hasOwn(MODEL_THEMES, REPORT_DATA.favoriteModelKey) ? REPORT_DATA.favoriteModelKey : 'star';
+      const activeModelName = REPORT_DATA.favoriteModelName || "星海";
+
+      // 精简为 4 页（无章节编号行），跨 3 个视觉幕（1 | 1 | 2）
+      const SLIDES = [
+        // ACT 1: Close-Up Pure-White Meteor
+        {
+          act: 1,
+          lead: "这一年，你有",
+          hero: `${REPORT_DATA.daysUsed} 天`,
+          closing: "推开屏幕，坠入另一重宇宙。",
+          subMetrics: [
+            { label: "累计注入燃料", value: `¥ ${REPORT_DATA.totalRecharged}` },
+            { label: "化作对白与回响", value: `¥ ${REPORT_DATA.totalSpent}` }
+          ]
+        },
+        // ACT 2: High-Altitude 0deg Cross-Star
+        {
+          act: 2,
+          lead: `${REPORT_DATA.peakDate}，是你灵感最失控的一天。`,
+          hero: `${REPORT_DATA.peakTokens} Tokens`,
+          closing: "字句在指尖倾泻不止，那一刻没人舍得按下暂停键。",
+          subMetrics: [
+            { label: "折合长篇体量", value: `约 ${REPORT_DATA.peakBooks} 本小说` },
+            { label: "当日消耗", value: `¥ ${REPORT_DATA.peakDaySpent}` }
+          ]
+        },
+        // ACT 3: Pure-White Tail Flame Ignited
+        {
+          act: 3,
+          lead: REPORT_DATA.latestTimeBefore8am ? "你停留到最晚的一次，指针已经指到了" : "这一年，星光替你守夜。",
+          hero: REPORT_DATA.latestTimeBefore8am || "早睡的你",
+          closing: REPORT_DATA.latestTimeBefore8am ? "窗外快亮了，但屏幕里的故事还没讲完。" : "凌晨到早八点，没有留下调用记录。",
+          subMetrics: [
+            { label: "最长连续深聊", value: REPORT_DATA.longestStreakText },
+            { label: "沉浸状态", value: "不曾断线的入戏" }
+          ],
+          footnote: "统计区间：凌晨至早 08:00 前 · 前后间隔小于 10 分钟视为连续"
+        },
+        // ACT 3: Favorite Model -> Dive & Explosion
+        {
+          act: 3,
+          isModelSlide: true,
+          lead: "这一年，你最喜爱的模型是",
+          getHero: () => activeModelName,
+          closing: "一颗星，正向你飞来。"
+        }
+      ];
+
+      // =======================================================================
+      // 2. DOM REFERENCES, CANVAS DPR SETUP & MATH UTILITIES
+      // =======================================================================
+      const canvas = document.getElementById("space-canvas");
+      const ctx = canvas.getContext("2d");
+      const waveMain = document.getElementById("wave-main");
+      const waveEcho = document.getElementById("wave-echo");
+      const uiGrid = document.getElementById("ui-grid");
+      const stageMount = document.getElementById("stage-mount");
+      const bottomBar = document.getElementById("bottom-control-band");
+      const tapPrompt = document.getElementById("tap-prompt");
+      const replayBtn = document.getElementById("replay-btn");
+      const progSegs = Array.from(document.querySelectorAll(".prog-seg"));
+
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(W * dpr);
+        canvas.height = Math.floor(H * dpr);
+        canvas.style.width = W + "px";
+        canvas.style.height = H + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener("resize", resize);
+      resize();
+
+      function createRng(seed) {
+        let s = seed >>> 0;
+        return function () {
+          s = (s * 1664525 + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      }
+      const rand = createRng(20261226);
+
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const smoothstep = (e0, e1, x) => {
+        const t = clamp01((x - e0) / (e1 - e0));
+        return t * t * (3 - 2 * t);
+      };
+      const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+      const easeInOutQuint = (t) => (t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2);
+
+      // =======================================================================
+      // 3. WORLD-SPACE STARFIELD, PURE-WHITE METEOR & EXPLOSION PARTICLES
+      // =======================================================================
+      const stars = [];
+      for (let i = 0; i < 360; i++) {
+        const isNearCluster = i < 130;
+        const depth = isNearCluster ? (0.55 + rand() * 0.85) : (0.45 + rand() * 0.75);
+        const wx = isNearCluster ? (rand() - 0.5) * 3200 : -4500 + rand() * 17500;
+        const wy = isNearCluster ? (rand() - 0.5) * 2200 : -3500 + rand() * 16500;
+        stars.push({
+          wx,
+          wy,
+          depth,
+          size: 0.7 + Math.pow(rand(), 1.8) * 2.2,
+          alpha: 0.25 + rand() * 0.7,
+          twinkleFreq: 1.2 + rand() * 2.8,
+          twinklePhase: rand() * Math.PI * 2,
+          isDust: rand() > 0.72
+        });
+      }
+
+      const meteorShape = [];
+      for (let i = 0; i < 16; i++) {
+        const angle = (i / 16) * Math.PI * 2;
+        meteorShape.push({ angle, r: 0.84 + rand() * 0.22 });
+      }
+
+      const meteorFacets = [];
+      for (let i = 0; i < 8; i++) {
+        const a = rand() * Math.PI * 2;
+        const dist = 0.15 + rand() * 0.48;
+        meteorFacets.push({
+          x: Math.cos(a) * dist,
+          y: Math.sin(a) * dist,
+          r: 0.10 + rand() * 0.16,
+          tone: rand() > 0.45 ? "rgba(219, 232, 255, 0.35)" : "rgba(255, 255, 255, 0.55)"
+        });
+      }
+
+      const slipWisps = [];
+      for (let i = 0; i < 18; i++) {
+        slipWisps.push({
+          offsetY: (rand() - 0.5) * 1.45,
+          length: 1.4 + rand() * 2.8,
+          speed: 1.6 + rand() * 1.8,
+          phase: rand() * 10,
+          width: 0.8 + rand() * 1.8,
+          alpha: 0.18 + rand() * 0.32
+        });
+      }
+
+      const diveSparks = [];
+      for (let i = 0; i < 42; i++) {
+        diveSparks.push({
+          spawnP: rand() * 0.92,
+          life: 0.18 + rand() * 0.32,
+          vx: (rand() - 0.5) * 65,
+          vy: (rand() - 0.5) * 65 - 18,
+          size: 0.9 + rand() * 1.9,
+          alpha: 0.45 + rand() * 0.5
+        });
+      }
+
+      let activePalette = (MODEL_THEMES[activeModelKey] || MODEL_THEMES.gemini).palette;
+      const explosionParticles = [];
+      for (let i = 0; i < 80; i++) {
+        const angle = (i / 80) * Math.PI * 2 + (rand() - 0.5) * 0.18;
+        explosionParticles.push({
+          angle,
+          speed: 0.25 + Math.pow(rand(), 0.75) * 0.92,
+          size: 1.8 + rand() * 3.2,
+          drag: 1.6 + rand() * 1.3,
+          fadeRate: 0.8 + rand() * 0.4,
+          color: activePalette[i % activePalette.length]
+        });
+      }
+
+      function prepareLobeSvg(rawSvg, suffix, isMono) {
+        try {
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(rawSvg, "image/svg+xml");
+          const svg = doc.querySelector("svg");
+          if (!svg || doc.querySelector("parsererror")) return null;
+
+          const idMap = new Map();
+          svg.querySelectorAll("[id]").forEach((el) => {
+            const oldId = el.getAttribute("id");
+            if (!oldId) return;
+            const newId = `${oldId}-${suffix}`;
+            idMap.set(oldId, newId);
+            el.setAttribute("id", newId);
+          });
+
+          if (idMap.size > 0) {
+            const urlAttrs = ["fill", "stroke", "clip-path", "mask", "filter", "style"];
+            const hrefAttrs = ["href", "xlink:href"];
+            svg.querySelectorAll("*").forEach((el) => {
+              urlAttrs.forEach((attr) => {
+                const val = el.getAttribute(attr);
+                if (!val || !val.includes("url(#")) return;
+                el.setAttribute(
+                  attr,
+                  val.replace(/url\(#([^)]+)\)/g, (m, id) =>
+                    idMap.has(id) ? `url(#${idMap.get(id)})` : m
+                  )
+                );
+              });
+              hrefAttrs.forEach((attr) => {
+                const val = el.getAttribute(attr);
+                if (!val || !val.startsWith("#")) return;
+                const refId = val.slice(1);
+                if (idMap.has(refId)) {
+                  el.setAttribute(attr, `#${idMap.get(refId)}`);
+                }
+              });
+            });
+          }
+
+          if (isMono) {
+            svg.style.color = "#ffffff";
+            svg.querySelectorAll("[fill]").forEach((el) => {
+              const f = (el.getAttribute("fill") || "").trim().toLowerCase();
+              if (f === "#000" || f === "#000000" || f === "black") {
+                el.setAttribute("fill", "currentColor");
+              }
+            });
+          }
+
+          svg.setAttribute("width", "100%");
+          svg.setAttribute("height", "100%");
+          if (!svg.getAttribute("preserveAspectRatio")) {
+            svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+          }
+          return svg.outerHTML;
+        } catch (err) {
+          return null;
+        }
+      }
+
+
+      // The site passes its bundled Lobe icon. No third-party requests.
+      const theme = MODEL_THEMES[activeModelKey];
+      for (const [node, suffix] of [[waveEcho,"echo"],[waveMain,"main"]]) {
+        node.innerHTML = (event.data.icon && prepareLobeSvg(event.data.icon,suffix,theme.isMono)) || theme.buildFallbackSvg(suffix);
+      }
+      let giftStardust = [];
+      function spawnGiftStardust(originX, originY, count, spreadX) {
+        const n = count || 52;
+        const sx = spreadX || 64;
+        const goldTone = { r: 243, g: 215, b: 160 };
+        for (let i = 0; i < n; i++) {
+          const angle = -Math.PI * 0.08 - Math.random() * Math.PI * 0.84;
+          const speed = 44 + Math.random() * 165;
+          const color = i % 3 === 0 ? goldTone : activePalette[i % activePalette.length];
+          giftStardust.push({
+            x: originX + (Math.random() - 0.5) * sx,
+            y: originY,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 20,
+            size: 1.3 + Math.random() * 2.2,
+            life: 0,
+            maxLife: 0.88 + Math.random() * 0.78,
+            color
+          });
+        }
+      }
+
+      // =======================================================================
+      // 4. BORDERLESS SLOT-STYLE VERTICAL ROLLING QUOTA ENGINE
+      // =======================================================================
+      let activeRollSession = 0;
+      let activeRollRafs = [];
+
+      function cancelQuotaRoll() {
+        activeRollSession++;
+        for (let i = 0; i < activeRollRafs.length; i++) {
+          cancelAnimationFrame(activeRollRafs[i]);
+        }
+        activeRollRafs = [];
+      }
+
+      // Smooth deceleration with subtle elastic overshoot on settle
+      function easeOutBackSoft(t) {
+        const c1 = 0.82;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+      }
+
+      function playSlotQuotaRoll(rollerEl, subEl, amountStr) {
+        cancelQuotaRoll();
+        const myRoll = activeRollSession;
+
+        rollerEl.classList.remove("settled");
+        if (subEl) subEl.classList.remove("visible");
+        rollerEl.innerHTML = "";
+
+        const curSpan = document.createElement("span");
+        curSpan.className = "quota-currency";
+        curSpan.textContent = REPORT_DATA.rewardQuota.currency;
+        rollerEl.appendChild(curSpan);
+
+        const chars = Array.from(String(amountStr));
+        const digitReels = [];
+
+        chars.forEach((ch) => {
+          if (/\d/.test(ch)) {
+            const targetDigit = parseInt(ch, 10);
+            const win = document.createElement("span");
+            win.className = "reel-window";
+
+            const track = document.createElement("span");
+            track.className = "reel-track";
+
+            // Build reel strip: 0..9 repeated across multiple cycles ending on targetDigit
+            const reelIdx = digitReels.length;
+            const cycles = 2 + reelIdx; // Later digits spin longer for classic staggered stop
+            const seq = [];
+            const startDigit = (targetDigit + 3 + reelIdx * 2) % 10;
+            for (let c = 0; c < cycles; c++) {
+              for (let d = 0; d < 10; d++) {
+                seq.push((startDigit + d) % 10);
+              }
+            }
+            // Walk smoothly to exact targetDigit
+            const lastVal = seq[seq.length - 1];
+            const rem = (targetDigit - lastVal + 10) % 10 || 10;
+            for (let k = 1; k <= rem; k++) {
+              seq.push((lastVal + k) % 10);
+            }
+
+            seq.forEach((d) => {
+              const cell = document.createElement("span");
+              cell.className = "reel-cell";
+              cell.textContent = String(d);
+              track.appendChild(cell);
+            });
+
+            win.appendChild(track);
+            rollerEl.appendChild(win);
+
+            digitReels.push({
+              win,
+              track,
+              steps: seq.length - 1,
+              duration: 1180 + reelIdx * 260,
+              delay: reelIdx * 75
+            });
+          } else {
+            const st = document.createElement("span");
+            st.className = "reel-static";
+            st.textContent = ch;
+            rollerEl.appendChild(st);
+          }
+        });
+
+        if (REPORT_DATA.rewardQuota.unit) {
+          const unitSpan = document.createElement("span");
+          unitSpan.className = "quota-unit";
+          unitSpan.textContent = REPORT_DATA.rewardQuota.unit;
+          rollerEl.appendChild(unitSpan);
+        }
+
+        const startTs = performance.now();
+        let finishedCount = 0;
+
+        digitReels.forEach((reel) => {
+          function tick(now) {
+            if (myRoll !== activeRollSession) return;
+            const elapsed = now - startTs - reel.delay;
+            const cellH = reel.win.getBoundingClientRect().height || 58;
+
+            if (elapsed <= 0) {
+              reel.track.style.transform = "translate3d(0, 0, 0)";
+              const id = requestAnimationFrame(tick);
+              activeRollRafs.push(id);
+              return;
+            }
+
+            const p = clamp01(elapsed / reel.duration);
+            // Fast cruise + soft overshoot settle at the final digit
+            const eased = p < 0.78
+              ? (1 - Math.pow(1 - p / 0.78, 2.4)) * 0.94
+              : 0.94 + easeOutBackSoft((p - 0.78) / 0.22) * 0.06;
+
+            const y = -eased * reel.steps * cellH;
+            // Subtle vertical motion blur during high-velocity phase
+            const velFactor = p < 0.7 ? Math.sin((p / 0.7) * Math.PI) : 0;
+            const blurPx = (velFactor * 1.4).toFixed(2);
+
+            reel.track.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
+            reel.track.style.filter = velFactor > 0.06 ? `blur(${blurPx}px)` : "none";
+
+            if (p < 1) {
+              const id = requestAnimationFrame(tick);
+              activeRollRafs.push(id);
+            } else {
+              reel.track.style.transform = `translate3d(0, ${(-reel.steps * cellH).toFixed(2)}px, 0)`;
+              reel.track.style.filter = "none";
+              finishedCount++;
+              if (finishedCount === digitReels.length) {
+                rollerEl.classList.add("settled");
+                const receive=document.getElementById("receive");
+                if (receive) { receive.hidden=false; refreshClaim(); }
+                if (subEl) subEl.classList.add("visible");
+                const rect = rollerEl.getBoundingClientRect();
+                spawnGiftStardust(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5, 34, rect.width * 0.7);
+              }
+            }
+          }
+          const id = requestAnimationFrame(tick);
+          activeRollRafs.push(id);
+        });
+      }
+
+      // =======================================================================
+      // 5. STATE MACHINE & STRICT SINGLE-VIEW SESSION MANAGER
+      // =======================================================================
+      let mode = "COVER";
+      let modeTime = 0;
+      let globalTime = 0;
+      let currentSlideIdx = 0;
+
+      let slideNudgeX = 0;
+      let slideNudgeTargetX = 0;
+
+      let sessionToken = 0;
+      let typingTimers = [];
+      let isTyping = false;
+      let currentTypingPlan = [];
+      let currentRevealEls = [];
+
+      function setMode(nextMode) {
+        mode = nextMode;
+        modeTime = 0;
+      }
+
+      function clearTypingTimers() {
+        for (let i = 0; i < typingTimers.length; i++) {
+          clearTimeout(typingTimers[i]);
+        }
+        typingTimers = [];
+        isTyping = false;
+      }
+
+      function clearStageView() {
+        sessionToken++;
+        clearTypingTimers();
+        cancelQuotaRoll();
+        stageMount.classList.add("leaving");
+        const myToken = sessionToken;
+        setTimeout(() => {
+          if (myToken !== sessionToken) return;
+          stageMount.innerHTML = "";
+          stageMount.classList.remove("leaving");
+        }, 230);
+      }
+
+      function swapStageView(buildFn) {
+        sessionToken++;
+        clearTypingTimers();
+        cancelQuotaRoll();
+        const myToken = sessionToken;
+        const hasExisting = stageMount.childNodes.length > 0;
+
+        if (hasExisting) {
+          stageMount.classList.add("leaving");
+          setTimeout(() => {
+            if (myToken !== sessionToken) return;
+            stageMount.innerHTML = "";
+            stageMount.classList.remove("leaving");
+            buildFn(myToken);
+          }, 230);
+        } else {
+          stageMount.innerHTML = "";
+          stageMount.classList.remove("leaving");
+          buildFn(myToken);
+        }
+      }
+
+      // =======================================================================
+      // 6. CHARACTER-BY-CHARACTER POP-IN ENGINE
+      // =======================================================================
+      function revealSecondaryEls() {
+        currentRevealEls.forEach((el) => {
+          if (el) el.classList.add("visible");
+        });
+      }
+
+      function runTypingPlan(plan, myToken) {
+        clearTypingTimers();
+        isTyping = true;
+        let delay = 90;
+        const puncRe = /[，。、：；！？,.!?:;—]/;
+
+        plan.forEach((item, idx) => {
+          item.chars.forEach((ch) => {
+            const t = setTimeout(() => {
+              if (myToken !== sessionToken) return;
+              const span = document.createElement("span");
+              span.className = "pop-char";
+              span.textContent = ch;
+              item.el.appendChild(span);
+            }, delay);
+            typingTimers.push(t);
+            delay += puncRe.test(ch) ? item.stepMs * 2.5 : item.stepMs;
+          });
+          if (idx < plan.length - 1) {
+            delay += 140;
+          }
+        });
+
+        const doneTimer = setTimeout(() => {
+          if (myToken !== sessionToken) return;
+          isTyping = false;
+          revealSecondaryEls();
+        }, delay + 110);
+        typingTimers.push(doneTimer);
+      }
+
+      function completeTypingImmediately() {
+        if (!isTyping) return;
+        clearTypingTimers();
+        currentTypingPlan.forEach((item) => {
+          item.el.innerHTML = "";
+          item.chars.forEach((ch) => {
+            const span = document.createElement("span");
+            span.className = "pop-char instant";
+            span.textContent = ch;
+            item.el.appendChild(span);
+          });
+        });
+        revealSecondaryEls();
+      }
+
+      // =======================================================================
+      // 7. VIEW MOUNTING: COVER, 4 STREAMLINED SLIDES, & FESTIVE GIFT BOX FINALE
+      // =======================================================================
+      function showCover() {
+        setMode("COVER"); skip.hidden=false;
+        currentSlideIdx = 0;
+        slideNudgeTargetX = 0;
+        uiGrid.classList.remove("clickable");
+        bottomBar.classList.remove("visible");
+        replayBtn.classList.remove("visible");
+        updateSvgWaves(-1);
+        giftStardust = [];
+
+        swapStageView(() => {
+          const view = document.createElement("div");
+          view.className = "cover-view";
+          view.innerHTML = `
+            <div class="cover-year">2026 · ANNUAL RECAP</div>
+            <h1 class="cover-title">年度回响</h1>
+            <p class="cover-sub">穿越星海与无数段平行剧情，来拾起属于你的年度轨迹与专属礼盒。</p>
+            <button id="start-btn" class="start-btn" type="button">开启年度报告</button>
+          `;
+          stageMount.appendChild(view);
+
+          view.querySelector("#start-btn").addEventListener("click", (e) => {
+            e.stopPropagation();
+            setMode("ACT1");
+            mountSlide(0);
+          });
+        });
+      }
+
+      function updateChromeForSlide(idx) {
+        progSegs.forEach((seg, i) => {
+          seg.classList.remove("active", "done");
+          if (i < idx) seg.classList.add("done");
+          else if (i === idx) seg.classList.add("active");
+        });
+
+        tapPrompt.textContent = idx === SLIDES.length - 1 ? "轻触 · 坠落启礼" : "轻触继续";
+        bottomBar.classList.add("visible");
+        uiGrid.classList.add("clickable");
+      }
+
+      function mountSlide(idx) {
+        currentSlideIdx = idx;
+        slideNudgeTargetX = idx % 2 === 0 ? -12 : 12;
+        updateChromeForSlide(idx);
+
+        const slide = SLIDES[idx];
+        const heroText = typeof slide.getHero === "function" ? slide.getHero() : slide.hero;
+
+        swapStageView((myToken) => {
+          const view = document.createElement("div");
+          view.className = "slide-view";
+
+          const leadEl = document.createElement("div");
+          leadEl.className = "slide-lead";
+          view.appendChild(leadEl);
+
+          const heroEl = document.createElement("div");
+          heroEl.className = "slide-hero";
+          view.appendChild(heroEl);
+
+          const closingEl = document.createElement("div");
+          closingEl.className = "slide-closing";
+          view.appendChild(closingEl);
+
+          currentRevealEls = [];
+
+          if (slide.subMetrics && slide.subMetrics.length) {
+            const subWrap = document.createElement("div");
+            subWrap.className = "sub-metrics";
+            slide.subMetrics.forEach((m) => {
+              if (m.label==="折合长篇体量" && !REPORT_DATA.peakBooks) return;
+              if (m.label==="累计注入燃料" && !REPORT_DATA.totalRecharged) return;
+              const item = document.createElement("div");
+              item.className = "sub-metric-item";
+
+              for (const [name,text] of [['label',m.label],['val',m.value]]) {
+                const el=document.createElement('div');
+                el.className='sub-metric-'+name;
+                el.textContent=text;
+                item.appendChild(el);
+              }
+              subWrap.appendChild(item);
+            });
+            view.appendChild(subWrap);
+            currentRevealEls.push(subWrap);
+          }
+
+          if (slide.footnote) {
+            const fnEl = document.createElement("div");
+            fnEl.className = "slide-footnote";
+            fnEl.textContent = slide.footnote;
+            view.appendChild(fnEl);
+            currentRevealEls.push(fnEl);
+          }
+
+
+          stageMount.appendChild(view);
+
+          currentTypingPlan = [
+            { el: leadEl, chars: Array.from(slide.lead), stepMs: 28 },
+            { el: heroEl, chars: Array.from(heroText), stepMs: 42 },
+            { el: closingEl, chars: Array.from(slide.closing), stepMs: 28 }
+          ];
+          runTypingPlan(currentTypingPlan, myToken);
+        });
+      }
+
+      function mountFinaleGiftBox() {
+        setMode("FINALE"); skip.hidden=true;
+        uiGrid.classList.remove("clickable");
+        bottomBar.classList.remove("visible");
+        replayBtn.classList.add("visible");
+
+        const seam = (MODEL_THEMES[activeModelKey] || MODEL_THEMES.gemini).seamColors;
+
+        swapStageView(() => {
+          const view = document.createElement("div");
+          view.className = "finale-view";
+          view.innerHTML = `
+            <div id="quota-reveal" aria-live="polite">
+              <div class="quota-kicker">${REPORT_DATA.rewardQuota.kicker}</div>
+              <div id="quota-roller" class="quota-roller"></div>
+              <div id="quota-sub" class="quota-sub">${REPORT_DATA.rewardQuota.note}</div>
+            </div>
+
+            <button id="gift-btn" class="gift-btn" type="button" aria-label="轻触开启年度礼盒">
+              <svg class="gift-svg" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <!-- 朱漆暗红盒身（全场唯一保留的新年元素） -->
+                  <linearGradient id="lacquerBody" x1="38" y1="74" x2="142" y2="150" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#8c1d1b" />
+                    <stop offset="52%" stop-color="#611213" />
+                    <stop offset="100%" stop-color="#3a0a0c" />
+                  </linearGradient>
+                  <linearGradient id="lacquerLid" x1="30" y1="50" x2="150" y2="76" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#a82420" />
+                    <stop offset="100%" stop-color="#5e1112" />
+                  </linearGradient>
+                  <linearGradient id="goldRibbon" x1="84" y1="50" x2="96" y2="150" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#f7dfb0" />
+                    <stop offset="48%" stop-color="#d4a65a" />
+                    <stop offset="100%" stop-color="#9e7130" />
+                  </linearGradient>
+                  <linearGradient id="seamPrism" x1="38" y1="74" x2="142" y2="74" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="${seam[0]}" stop-opacity="0" />
+                    <stop offset="22%" stop-color="${seam[0]}" stop-opacity="0.88" />
+                    <stop offset="44%" stop-color="${seam[1]}" stop-opacity="0.88" />
+                    <stop offset="66%" stop-color="${seam[2]}" stop-opacity="0.88" />
+                    <stop offset="84%" stop-color="${seam[3]}" stop-opacity="0.88" />
+                    <stop offset="100%" stop-color="${seam[0]}" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
+
+                <!-- 朱漆盒身 -->
+                <g class="gift-body">
+                  <rect x="38" y="76" width="104" height="74" rx="10" fill="url(#lacquerBody)" stroke="rgba(243,215,160,0.42)" stroke-width="1.3" />
+                  <rect x="43" y="81" width="94" height="64" rx="6" stroke="rgba(243,215,160,0.16)" stroke-width="0.9" />
+                  <rect x="84" y="76" width="12" height="74" fill="url(#goldRibbon)" />
+                  <g transform="translate(90 113)">
+                    <rect x="-11.5" y="-11.5" width="23" height="23" rx="2" transform="rotate(45)" fill="#5a1012" stroke="#f3d7a0" stroke-width="1.25" />
+                    <text x="0" y="4.5" text-anchor="middle" fill="#f7dfb0" font-size="11.5" font-family="Songti SC, Noto Serif SC, SimSun, serif" font-weight="600">岁</text>
+                  </g>
+                </g>
+
+                <!-- 模型主题流光缝 -->
+                <rect class="gift-seam-glow" x="40" y="73.5" width="100" height="4" rx="2" fill="url(#seamPrism)" />
+
+                <!-- 朱漆盒盖与盘金结 -->
+                <g class="gift-lid">
+                  <path d="M90 50 C76 28, 52 30, 56 44 C59 53, 78 52, 90 50 Z" fill="rgba(212,166,90,0.18)" stroke="#f3d7a0" stroke-width="1.8" stroke-linejoin="round" />
+                  <path d="M90 50 C104 28, 128 30, 124 44 C121 53, 102 52, 90 50 Z" fill="rgba(212,166,90,0.18)" stroke="#f3d7a0" stroke-width="1.8" stroke-linejoin="round" />
+                  <circle cx="90" cy="50" r="4.8" fill="#f7dfb0" />
+                  <rect x="30" y="50" width="120" height="26" rx="7" fill="url(#lacquerLid)" stroke="rgba(243,215,160,0.48)" stroke-width="1.3" />
+                  <rect x="84" y="50" width="12" height="26" fill="url(#goldRibbon)" />
+                  <path d="M38 54H142" stroke="rgba(255,234,196,0.28)" stroke-width="1" stroke-linecap="round" />
+                </g>
+              </svg>
+            </button>
+
+            <div id="gift-caption" class="gift-caption">轻触礼盒，拆开年度额度奖励</div>
+            <button hidden type="button" id="receive">接收礼包</button>
+          `;
+          stageMount.appendChild(view);
+
+          const giftBtn = view.querySelector("#gift-btn");
+          const quotaReveal = view.querySelector("#quota-reveal");
+          const quotaRoller = view.querySelector("#quota-roller");
+          const quotaSub = view.querySelector("#quota-sub");
+          const caption = view.querySelector("#gift-caption");
+          let opened = false;
+
+          setTimeout(() => {
+            if (!opened && giftBtn.isConnected) {
+              giftBtn.classList.add("floating");
+            }
+          }, 880);
+
+
+          const receive = view.querySelector('#receive');
+          receive.onclick = e => {
+            e.stopPropagation();
+            if (busy || REPORT_DATA.claimed || !opened) return;
+            busy=true;
+            refreshClaim();
+            send("annual:claim");
+          };
+          refreshClaim();
+          giftBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (opened) return;
+            opened = true;
+            giftBtn.classList.remove("floating");
+            giftBtn.classList.add("opened");
+            quotaReveal.classList.add("revealed");
+            caption.hidden=true; giftBtn.disabled=true;
+
+
+            const rect = giftBtn.getBoundingClientRect();
+            spawnGiftStardust(rect.left + rect.width * 0.5, rect.top + rect.height * 0.44, 52, 68);
+
+            setTimeout(() => {
+              if (!quotaRoller.isConnected) return;
+              playSlotQuotaRoll(quotaRoller, quotaSub, REPORT_DATA.rewardQuota.amount);
+            }, 180);
+          });
+        });
+      }
+
+      // =======================================================================
+      // 8. USER ADVANCEMENT INTERACTION (4 CLICKS ACROSS REPORT)
+      // =======================================================================
+      function handleAdvance() {
+        if (mode !== "ACT1" && mode !== "ACT2" && mode !== "ACT3") return;
+
+        if (isTyping) {
+          completeTypingImmediately();
+          return;
+        }
+
+        if (currentSlideIdx === 0) {
+          uiGrid.classList.remove("clickable");
+          bottomBar.classList.remove("visible");
+          clearStageView();
+          setMode("PULLBACK");
+        } else if (currentSlideIdx === 1) {
+          uiGrid.classList.remove("clickable");
+          bottomBar.classList.remove("visible");
+          clearStageView();
+          setMode("IGNITE");
+        } else if (currentSlideIdx === 2) {
+          mountSlide(3);
+        } else if (currentSlideIdx === SLIDES.length - 1) {
+          uiGrid.classList.remove("clickable");
+          bottomBar.classList.remove("visible");
+          clearStageView();
+          setMode("DIVE");
+        }
+      }
+
+      uiGrid.addEventListener("click", () => handleAdvance());
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space" || e.code === "ArrowRight" || e.code === "Enter") {
+          if (document.activeElement && document.activeElement.tagName === "BUTTON") return;
+          if (mode === "ACT1" || mode === "ACT2" || mode === "ACT3") {
+            e.preventDefault();
+            handleAdvance();
+          }
+        }
+      });
+
+      replayBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showCover();
+      });
+
+      // =======================================================================
+      // 9. WORLD-SPACE CAMERA RIG & PURE DEEP-SPACE RENDERING ROUTINES
+      // =======================================================================
+      const PULLBACK_DUR = 1.75;
+      const IGNITE_DUR = 0.9;
+      const DIVE_DUR = 1.42;
+      const EXPLODE_WAVE_DUR = 1.25;
+      const EXPLODE_TOTAL_DUR = 1.52;
+
+      function getCameraRig() {
+        const meteorWorldX = Math.sin(globalTime * 1.5) * 4;
+        const meteorWorldY = Math.cos(globalTime * 1.2) * 3;
+
+        const closeScreenX = W * 0.5 + slideNudgeX;
+        const closeScreenY = Math.min(Math.max(H * 0.13, 72), 112);
+
+        const anchorX = Math.min(280, W * 0.24);
+        const anchorY = Math.min(Math.max(H * 0.115, 62), 100);
+
+        const zoomStart = 1.0;
+        const zoomEnd = 0.12;
+
+        let camZoom = zoomStart;
+        let targetScreenX = closeScreenX;
+        let targetScreenY = closeScreenY;
+
+        if (mode === "PULLBACK") {
+          const p = clamp01(modeTime / PULLBACK_DUR);
+          const eZoom = easeInOutCubic(p);
+          const ePan = easeInOutQuint(p);
+          camZoom = Math.pow(zoomEnd, eZoom);
+          targetScreenX = lerp(closeScreenX, anchorX, ePan);
+          targetScreenY = lerp(closeScreenY, anchorY, ePan);
+        } else if (mode === "ACT2" || mode === "IGNITE" || mode === "ACT3" || mode === "DIVE" || mode === "EXPLODE" || mode === "FINALE") {
+          camZoom = zoomEnd;
+          targetScreenX = anchorX;
+          targetScreenY = anchorY;
+        }
+
+        const camX = meteorWorldX - (targetScreenX - W * 0.5) / camZoom;
+        const camY = meteorWorldY - (targetScreenY - H * 0.5) / camZoom;
+
+        return { camX, camY, camZoom, meteorWorldX, meteorWorldY, anchorX, anchorY };
+      }
+
+      function project(wx, wy, depth, cam) {
+        const depthZoom = cam.camZoom * depth;
+        return {
+          x: (wx - cam.camX) * depthZoom + W * 0.5,
+          y: (wy - cam.camY) * depthZoom + H * 0.5,
+          scale: depthZoom
+        };
+      }
+
+      function drawWorldStarfield(cam, starAlpha, streakStrength) {
+        if (starAlpha <= 0.004) return;
+
+        const driftX = -globalTime * 210;
+        const driftY = globalTime * 44;
+
+        ctx.save();
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          let wx = s.wx + driftX * s.depth;
+          let wy = s.wy + driftY * s.depth;
+
+          if (i < 130) {
+            const spanX = 3200;
+            wx = ((((wx + spanX * 0.5) % spanX) + spanX) % spanX) - spanX * 0.5;
+            const spanY = 2200;
+            wy = ((((wy + spanY * 0.5) % spanY) + spanY) % spanY) - spanY * 0.5;
+          }
+
+          const pt = project(wx, wy, s.depth, cam);
+          if (pt.x < -80 || pt.x > W + 80 || pt.y < -80 || pt.y > H + 80) continue;
+
+          const twinkle = 0.72 + 0.28 * Math.sin(globalTime * s.twinkleFreq + s.twinklePhase);
+          const alpha = s.alpha * twinkle * starAlpha;
+          if (alpha <= 0.008) continue;
+
+          const r = Math.max(0.55, s.size * Math.pow(pt.scale, 0.35));
+
+          if (streakStrength > 0.02 && pt.scale > 0.35) {
+            const streakLen = (9 + s.depth * 22) * streakStrength * Math.min(1.15, pt.scale);
+            const sx2 = pt.x + streakLen;
+            const sy2 = pt.y - streakLen * 0.21;
+            const grad = ctx.createLinearGradient(pt.x, pt.y, sx2, sy2);
+            grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+            grad.addColorStop(1, "rgba(219, 232, 255, 0)");
+
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = Math.max(0.7, r * 0.85);
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(pt.x, pt.y);
+            ctx.lineTo(sx2, sy2);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = s.isDust
+              ? `rgba(219, 232, 255, ${alpha * 0.65})`
+              : `rgba(255, 255, 255, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawDetailedMeteor(x, y, radius, alpha, wispStrength) {
+        if (alpha <= 0.005 || radius <= 0.5) return;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.globalAlpha = alpha;
+
+        const auraR = radius * 2.45;
+        const aura = ctx.createRadialGradient(0, 0, radius * 0.2, 0, 0, auraR);
+        aura.addColorStop(0, "rgba(255, 255, 255, 0.42)");
+        aura.addColorStop(0.36, "rgba(240, 246, 255, 0.16)");
+        aura.addColorStop(0.72, "rgba(219, 232, 255, 0.04)");
+        aura.addColorStop(1, "rgba(219, 232, 255, 0)");
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (wispStrength > 0.01) {
+          ctx.save();
+          ctx.rotate(-0.21);
+          for (let i = 0; i < slipWisps.length; i++) {
+            const w = slipWisps[i];
+            const cycle = (globalTime * w.speed + w.phase) % 1;
+            const wy = w.offsetY * radius * 0.9;
+            const startX = -radius * 0.2 - cycle * radius * 0.85;
+            const endX = startX - radius * w.length;
+            const wAlpha = w.alpha * wispStrength * Math.sin(cycle * Math.PI);
+
+            const wg = ctx.createLinearGradient(startX, wy, endX, wy);
+            wg.addColorStop(0, `rgba(255, 255, 255, ${wAlpha})`);
+            wg.addColorStop(0.5, `rgba(240, 246, 255, ${wAlpha * 0.45})`);
+            wg.addColorStop(1, "rgba(219, 232, 255, 0)");
+
+            ctx.strokeStyle = wg;
+            ctx.lineWidth = Math.max(0.75, w.width * (radius / 42));
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(startX, wy);
+            ctx.lineTo(endX, wy);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.rotate(globalTime * 0.14);
+        ctx.beginPath();
+        for (let i = 0; i < meteorShape.length; i++) {
+          const v = meteorShape[i];
+          const vx = Math.cos(v.angle) * v.r * radius;
+          const vy = Math.sin(v.angle) * v.r * radius;
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+
+        const coreGrad = ctx.createRadialGradient(
+          -radius * 0.25, -radius * 0.25, radius * 0.08,
+          0, 0, radius * 1.15
+        );
+        coreGrad.addColorStop(0, "#ffffff");
+        coreGrad.addColorStop(0.55, "#f0f6ff");
+        coreGrad.addColorStop(0.88, "#dbe8ff");
+        coreGrad.addColorStop(1, "#c4d8f8");
+        ctx.fillStyle = coreGrad;
+        ctx.fill();
+
+        ctx.clip();
+        for (let i = 0; i < meteorFacets.length; i++) {
+          const f = meteorFacets[i];
+          ctx.fillStyle = f.tone;
+          ctx.beginPath();
+          ctx.arc(f.x * radius, f.y * radius, f.r * radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.lineWidth = Math.max(1, radius * 0.045);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.restore();
+      }
+
+      function drawCrossStar(x, y, scale, alpha) {
+        if (alpha <= 0.005) return;
+
+        const shimmer = 0.88 + 0.12 * Math.sin(globalTime * 7.5);
+        const hLen = 20 * scale * shimmer;
+        const vLen = 24 * scale * shimmer;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.globalAlpha = alpha;
+
+        const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 14 * scale);
+        halo.addColorStop(0, "rgba(255, 255, 255, 0.9)");
+        halo.addColorStop(0.35, "rgba(240, 246, 255, 0.35)");
+        halo.addColorStop(1, "rgba(219, 232, 255, 0)");
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14 * scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        const hGrad = ctx.createLinearGradient(-hLen, 0, hLen, 0);
+        hGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+        hGrad.addColorStop(0.5, "rgba(255, 255, 255, 1)");
+        hGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.fillStyle = hGrad;
+        ctx.beginPath();
+        ctx.moveTo(-hLen, 0);
+        ctx.quadraticCurveTo(0, -1.5 * scale, hLen, 0);
+        ctx.quadraticCurveTo(0, 1.5 * scale, -hLen, 0);
+        ctx.fill();
+
+        const vGrad = ctx.createLinearGradient(0, -vLen, 0, vLen);
+        vGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+        vGrad.addColorStop(0.5, "rgba(255, 255, 255, 1)");
+        vGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.fillStyle = vGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -vLen);
+        ctx.quadraticCurveTo(1.5 * scale, 0, 0, vLen);
+        ctx.quadraticCurveTo(-1.5 * scale, 0, 0, -vLen);
+        ctx.fill();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.2 * scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawAnchorTailPlume(x, y, intensity) {
+        if (intensity <= 0.005) return;
+
+        const flicker = 0.92 + 0.08 * Math.sin(globalTime * 11.5);
+        const len = 68 * intensity * flicker;
+        const dx = -0.58;
+        const dy = -0.81;
+
+        ctx.save();
+        const g1 = ctx.createLinearGradient(x, y, x + dx * len * 1.25, y + dy * len * 1.25);
+        g1.addColorStop(0, `rgba(219, 232, 255, ${0.32 * intensity})`);
+        g1.addColorStop(0.5, `rgba(219, 232, 255, ${0.1 * intensity})`);
+        g1.addColorStop(1, "rgba(219, 232, 255, 0)");
+        ctx.strokeStyle = g1;
+        ctx.lineWidth = 14 * intensity;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + dx * len * 1.25, y + dy * len * 1.25);
+        ctx.stroke();
+
+        const g2 = ctx.createLinearGradient(x, y, x + dx * len, y + dy * len);
+        g2.addColorStop(0, `rgba(240, 246, 255, ${0.65 * intensity})`);
+        g2.addColorStop(0.55, `rgba(240, 246, 255, ${0.2 * intensity})`);
+        g2.addColorStop(1, "rgba(240, 246, 255, 0)");
+        ctx.strokeStyle = g2;
+        ctx.lineWidth = 6.5 * intensity;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + dx * len, y + dy * len);
+        ctx.stroke();
+
+        const g3 = ctx.createLinearGradient(x, y, x + dx * len * 0.72, y + dy * len * 0.72);
+        g3.addColorStop(0, `rgba(255, 255, 255, ${0.95 * intensity})`);
+        g3.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.strokeStyle = g3;
+        ctx.lineWidth = 2.6 * intensity;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + dx * len * 0.72, y + dy * len * 0.72);
+        ctx.stroke();
+
+        for (let i = 0; i < 10; i++) {
+          const cycle = (globalTime * (0.9 + (i % 4) * 0.28) + i * 0.37) % 1;
+          const dist = cycle * len * 1.1;
+          const spread = Math.sin(i * 4.1 + globalTime * 3) * 6 * cycle;
+          const sx = x + dx * dist - dy * spread;
+          const sy = y + dy * dist + dx * spread;
+          const sAlpha = Math.sin(cycle * Math.PI) * 0.65 * intensity;
+          ctx.fillStyle = `rgba(255, 255, 255, ${sAlpha})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 1.1 + (1 - cycle) * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function getDivePosition(p, anchorX, anchorY) {
+        const impactX = W * 0.5;
+        const impactY = H * 0.75;
+        const ctrlX = lerp(anchorX, impactX, 0.32) - Math.min(45, W * 0.03);
+        const ctrlY = lerp(anchorY, impactY, 0.22);
+
+        const move = Math.pow(clamp01(p), 2.25);
+        const inv = 1 - move;
+        return {
+          x: inv * inv * anchorX + 2 * inv * move * ctrlX + move * move * impactX,
+          y: inv * inv * anchorY + 2 * inv * move * ctrlY + move * move * impactY
+        };
+      }
+
+      function drawDiveAndTail(p, anchorX, anchorY) {
+        const head = getDivePosition(p, anchorX, anchorY);
+        const samples = 44;
+        const tailSpan = 0.28 + 0.24 * p;
+
+        const pts = [];
+        for (let i = 0; i <= samples; i++) {
+          const frac = i / samples;
+          const sp = Math.max(0, p - frac * tailSpan);
+          const pos = getDivePosition(sp, anchorX, anchorY);
+          if (sp === 0 && p < 0.3) {
+            const plumeLen = (1 - p / 0.3) * 68 * frac;
+            pts.push({ x: pos.x - plumeLen * 0.58, y: pos.y - plumeLen * 0.81, frac });
+          } else {
+            pts.push({ x: pos.x, y: pos.y, frac });
+          }
+        }
+
+        const coreR = lerp(3.4, 22, Math.pow(p, 1.5));
+        ctx.save();
+
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          const taper = Math.pow(1 - a.frac, 1.5);
+          ctx.strokeStyle = `rgba(219, 232, 255, ${0.26 * taper})`;
+          ctx.lineWidth = Math.max(1, coreR * 2.35 * taper);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          const taper = Math.pow(1 - a.frac, 1.75);
+          ctx.strokeStyle = `rgba(240, 246, 255, ${0.55 * taper})`;
+          ctx.lineWidth = Math.max(0.8, coreR * 1.25 * taper);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          const taper = Math.pow(1 - a.frac, 2.0);
+          ctx.strokeStyle = `rgba(255, 255, 255, ${0.92 * taper})`;
+          ctx.lineWidth = Math.max(0.5, coreR * 0.55 * taper);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+
+        for (let i = 0; i < diveSparks.length; i++) {
+          const sp = diveSparks[i];
+          const age = p - sp.spawnP;
+          if (age <= 0 || age >= sp.life) continue;
+          const lifeP = age / sp.life;
+          const origin = getDivePosition(sp.spawnP, anchorX, anchorY);
+          const sx = origin.x + sp.vx * age;
+          const sy = origin.y + sp.vy * age;
+          const sAlpha = sp.alpha * Math.pow(1 - lifeP, 1.5);
+
+          ctx.fillStyle = `rgba(255, 255, 255, ${sAlpha})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sp.size * (1 - lifeP * 0.4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const headGlow = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, coreR * 2.8);
+        headGlow.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+        headGlow.addColorStop(0.32, "rgba(240, 246, 255, 0.52)");
+        headGlow.addColorStop(0.7, "rgba(219, 232, 255, 0.12)");
+        headGlow.addColorStop(1, "rgba(219, 232, 255, 0)");
+        ctx.fillStyle = headGlow;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, coreR * 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, coreR * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawCrossStar(head.x, head.y, lerp(1.0, 1.85, p), lerp(0.95, 0.75, p));
+        ctx.restore();
+      }
+
+      function updateSvgWaves(dt) {
+        if (dt < 0 || dt >= EXPLODE_WAVE_DUR) {
+          waveMain.style.opacity = "0";
+          waveEcho.style.opacity = "0";
+          return;
+        }
+
+        const maxScale = (Math.hypot(W * 0.5, H * 0.75) / 512) * 5.2;
+
+        {
+          const expandP = clamp01(dt / 0.88);
+          const rapidCurve = 0.72 * (1 - Math.pow(1 - expandP, 3.4)) + 0.28 * expandP;
+          const scale = lerp(0.04, maxScale, rapidCurve);
+
+          const fadeIn = smoothstep(0.0, 0.08, dt);
+          const midSoften = lerp(0.80, 0.48, smoothstep(0.12, 0.78, dt));
+          const dissolveOut = 1 - smoothstep(0.80, EXPLODE_WAVE_DUR, dt);
+          const opacity = fadeIn * midSoften * dissolveOut;
+
+          waveMain.style.opacity = opacity.toFixed(4);
+          waveMain.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(4)})`;
+        }
+
+        {
+          const dt1 = dt - 0.08;
+          if (dt1 > 0 && dt1 < EXPLODE_WAVE_DUR - 0.08) {
+            const expandP = clamp01(dt1 / 0.92);
+            const rapidCurve = 0.72 * (1 - Math.pow(1 - expandP, 3.2)) + 0.28 * expandP;
+            const scale = lerp(0.04, maxScale * 1.08, rapidCurve);
+
+            const fadeIn = smoothstep(0.0, 0.10, dt1);
+            const midSoften = lerp(0.30, 0.18, smoothstep(0.14, 0.74, dt1));
+            const dissolveOut = 1 - smoothstep(0.72, EXPLODE_WAVE_DUR - 0.08, dt1);
+            const opacity = fadeIn * midSoften * dissolveOut;
+
+            waveEcho.style.opacity = opacity.toFixed(4);
+            waveEcho.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(4)})`;
+          } else {
+            waveEcho.style.opacity = "0";
+          }
+        }
+      }
+
+      function drawExplosionParticles(dt) {
+        const p = clamp01(dt / (EXPLODE_WAVE_DUR * 0.85));
+        if (p >= 1) return;
+
+        const cx = W * 0.5;
+        const cy = H * 0.75;
+        const maxDist = Math.max(W, H) * 0.58;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        for (let i = 0; i < explosionParticles.length; i++) {
+          const pt = explosionParticles[i];
+          const lp = clamp01(p * pt.fadeRate * 1.15);
+          if (lp >= 1) continue;
+
+          const dist = maxDist * pt.speed * (1 - Math.exp(-pt.drag * 1.7 * dt));
+          const px = Math.cos(pt.angle) * dist;
+          const py = Math.sin(pt.angle) * dist;
+          const fadeIn = smoothstep(0, 0.08, dt);
+          const alpha = fadeIn * Math.pow(1 - lp, 1.8) * 0.52;
+          if (alpha <= 0.008) continue;
+
+          const { r, g, b } = pt.color;
+          const radius = pt.size * (1 - lp * 0.35);
+          const glow = ctx.createRadialGradient(px, py, 0, px, py, radius * 3.0);
+          glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${alpha})`);
+          glow.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, ${alpha * 0.3})`);
+          glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(px, py, radius * 3.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function updateAndDrawGiftStardust(dt) {
+        if (!giftStardust.length) return;
+
+        ctx.save();
+        for (let i = giftStardust.length - 1; i >= 0; i--) {
+          const p = giftStardust[i];
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            giftStardust.splice(i, 1);
+            continue;
+          }
+          const lp = p.life / p.maxLife;
+          p.vx *= Math.pow(0.24, dt);
+          p.vy = p.vy * Math.pow(0.26, dt) + 28 * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+
+          const alpha = (1 - Math.pow(lp, 1.5)) * 0.85;
+          const { r, g, b } = p.color;
+          const rad = p.size * (1 - lp * 0.35);
+
+          const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad * 3.0);
+          glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${alpha})`);
+          glow.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${alpha * 0.25})`);
+          glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, rad * 3.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // =======================================================================
+      // 10. MAIN SYNCHRONIZED ANIMATION LOOP
+      // =======================================================================
+      let lastFrameTs = null;
+
+      function animate(timestamp) {
+        if (lastFrameTs === null) lastFrameTs = timestamp;
+        const dt = Math.min(0.05, (timestamp - lastFrameTs) / 1000);
+        lastFrameTs = timestamp;
+
+        globalTime += dt;
+        modeTime += dt;
+        slideNudgeX = lerp(slideNudgeX, slideNudgeTargetX, Math.min(1, dt * 4.5));
+
+        ctx.fillStyle = "#05070c";
+        ctx.fillRect(0, 0, W, H);
+
+        if (mode === "PULLBACK" && modeTime >= PULLBACK_DUR) {
+          setMode("ACT2");
+          mountSlide(1);
+        } else if (mode === "IGNITE" && modeTime >= IGNITE_DUR) {
+          setMode("ACT3");
+          mountSlide(2);
+        } else if (mode === "DIVE" && modeTime >= DIVE_DUR) {
+          setMode("EXPLODE");
+        } else if (mode === "EXPLODE" && modeTime >= EXPLODE_TOTAL_DUR) {
+          updateSvgWaves(-1);
+          mountFinaleGiftBox();
+        }
+
+        const cam = getCameraRig();
+
+        let starAlpha = 0.85;
+        let streakStrength = 0.0;
+
+        if (mode === "COVER") {
+          starAlpha = 0.72;
+          streakStrength = 0.65;
+        } else if (mode === "ACT1") {
+          starAlpha = 0.92;
+          streakStrength = 1.0;
+        } else if (mode === "PULLBACK") {
+          const p = clamp01(modeTime / PULLBACK_DUR);
+          starAlpha = 0.92;
+          streakStrength = 1.0 - smoothstep(0.0, 0.65, p);
+        } else if (mode === "ACT2" || mode === "IGNITE" || mode === "ACT3") {
+          starAlpha = 0.82;
+          streakStrength = 0.0;
+        } else if (mode === "DIVE") {
+          const p = clamp01(modeTime / DIVE_DUR);
+          starAlpha = lerp(0.82, 0.25, smoothstep(0.4, 1.0, p));
+        } else if (mode === "EXPLODE") {
+          starAlpha = lerp(0.25, 0.0, smoothstep(0.0, 0.45, modeTime));
+        } else if (mode === "FINALE") {
+          starAlpha = 0.0;
+        }
+
+        drawWorldStarfield(cam, starAlpha, streakStrength);
+
+        if (mode === "COVER" || mode === "ACT1") {
+          updateSvgWaves(-1);
+          const mScreen = project(cam.meteorWorldX, cam.meteorWorldY, 1.0, cam);
+          const baseRadius = Math.min(38, W * 0.09);
+          drawDetailedMeteor(mScreen.x, mScreen.y, baseRadius * mScreen.scale, 1.0, 1.0);
+        } else if (mode === "PULLBACK") {
+          updateSvgWaves(-1);
+          const p = clamp01(modeTime / PULLBACK_DUR);
+          const mScreen = project(cam.meteorWorldX, cam.meteorWorldY, 1.0, cam);
+          const baseRadius = Math.min(38, W * 0.09);
+
+          const bodyAlpha = 1 - smoothstep(0.52, 0.92, p);
+          const wispStrength = 1 - smoothstep(0.0, 0.5, p);
+          const starMorph = smoothstep(0.45, 0.95, p);
+
+          if (bodyAlpha > 0.005) {
+            drawDetailedMeteor(mScreen.x, mScreen.y, baseRadius * mScreen.scale, bodyAlpha, wispStrength);
+          }
+          if (starMorph > 0.005) {
+            drawCrossStar(mScreen.x, mScreen.y, lerp(0.65, 1.05, starMorph), starMorph);
+          }
+        } else if (mode === "ACT2") {
+          updateSvgWaves(-1);
+          drawCrossStar(cam.anchorX, cam.anchorY, 1.05, 1.0);
+        } else if (mode === "IGNITE") {
+          updateSvgWaves(-1);
+          const p = easeInOutCubic(clamp01(modeTime / IGNITE_DUR));
+          drawAnchorTailPlume(cam.anchorX, cam.anchorY, p);
+          drawCrossStar(cam.anchorX, cam.anchorY, lerp(1.05, 1.15, p), 1.0);
+        } else if (mode === "ACT3") {
+          updateSvgWaves(-1);
+          drawAnchorTailPlume(cam.anchorX, cam.anchorY, 1.0);
+          drawCrossStar(cam.anchorX, cam.anchorY, 1.15, 1.0);
+        } else if (mode === "DIVE") {
+          updateSvgWaves(-1);
+          const p = clamp01(modeTime / DIVE_DUR);
+          drawDiveAndTail(p, cam.anchorX, cam.anchorY);
+        } else if (mode === "EXPLODE") {
+          updateSvgWaves(modeTime);
+          drawExplosionParticles(modeTime);
+        } else if (mode === "FINALE") {
+          updateSvgWaves(-1);
+          updateAndDrawGiftStardust(dt);
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+
+      showCover();
+      requestAnimationFrame(animate);
+    });
+    if (parent!==window) parent.postMessage({type:'annual:ready'},'*');
+  </script>
+</body>
+</html>

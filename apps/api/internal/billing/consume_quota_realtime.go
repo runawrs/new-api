@@ -244,8 +244,9 @@ func PostWssConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInfo,
 
 	// 累计用量中，response.done 逐次增量已由 PreWssConsumeQuota 直扣；
 	// 结算只补差额。负值表示分层定价等事后更便宜，退回多扣部分。
-	if err := SettleBilling(ctx, relayInfo, quota-relayInfo.RealtimeChargedQuota); err != nil {
-		logger.LogError(ctx.Context(), "error settling billing: "+err.Error())
+	settlementErr := SettleBilling(ctx, relayInfo, quota-relayInfo.RealtimeChargedQuota)
+	if settlementErr != nil {
+		logger.LogError(ctx.Context(), "error settling billing: "+settlementErr.Error())
 	}
 
 	logModel := modelName
@@ -256,6 +257,9 @@ func PostWssConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInfo,
 		completionRatio.InexactFloat64(), audioRatio.InexactFloat64(), audioCompletionRatio.InexactFloat64(), modelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	if tieredResult != nil {
 		usagedomain.InjectTieredBillingInfo(other, relayInfo, tieredResult)
+	}
+	if settlementErr != nil {
+		other["settlement_failed"] = true
 	}
 	usagedomain.AttachQuotaSaturation(ctx, relayInfo, other)
 	usagedomain.RecordConsumeLog(ctx, relayInfo.UserId, usagedomain.RecordConsumeLogParams{
@@ -368,8 +372,9 @@ func PostAudioConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInf
 		channel.UpdateChannelUsedQuota(relayInfo.ChannelId, quota)
 	}
 
-	if err := SettleBilling(ctx, relayInfo, quota); err != nil {
-		logger.LogError(ctx.Context(), "error settling billing: "+err.Error())
+	settlementErr := SettleBilling(ctx, relayInfo, quota)
+	if settlementErr != nil {
+		logger.LogError(ctx.Context(), "error settling billing: "+settlementErr.Error())
 	}
 
 	logModel := relayInfo.OriginModelName
@@ -380,6 +385,9 @@ func PostAudioConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInf
 		completionRatio.InexactFloat64(), audioRatio.InexactFloat64(), audioCompletionRatio.InexactFloat64(), modelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	if tieredResult != nil {
 		usagedomain.InjectTieredBillingInfo(other, relayInfo, tieredResult)
+	}
+	if settlementErr != nil {
+		other["settlement_failed"] = true
 	}
 	usagedomain.AttachQuotaSaturation(ctx, relayInfo, other)
 	usagedomain.RecordConsumeLog(ctx, relayInfo.UserId, usagedomain.RecordConsumeLogParams{

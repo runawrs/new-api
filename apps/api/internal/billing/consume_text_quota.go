@@ -726,10 +726,11 @@ func PostTextConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInfo
 		catalog.UpdateChannelUsedQuota(relayInfo.ChannelId, summary.Quota)
 	}
 
-	if err := SettleBilling(ctx, relayInfo, summary.Quota); err != nil {
+	settlementErr := SettleBilling(ctx, relayInfo, summary.Quota)
+	if settlementErr != nil {
 		logger.LogError(ctx.Context(), fmt.Sprintf(
 			"error settling billing: %s (userId %d, channelId %d, settled quota %d, pre-consumed %d)",
-			err.Error(), relayInfo.UserId, relayInfo.ChannelId, summary.Quota, relayInfo.FinalPreConsumedQuota,
+			settlementErr.Error(), relayInfo.UserId, relayInfo.ChannelId, summary.Quota, relayInfo.FinalPreConsumedQuota,
 		))
 	}
 
@@ -828,6 +829,9 @@ func PostTextConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInfo
 		usagedomain.InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
 
+	if settlementErr != nil {
+		other["settlement_failed"] = true
+	}
 	usagedomain.AttachQuotaSaturation(ctx, relayInfo, other)
 
 	usagedomain.RecordConsumeLog(ctx, relayInfo.UserId, usagedomain.RecordConsumeLogParams{
