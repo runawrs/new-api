@@ -121,6 +121,9 @@ func TryReserveTokenQuota(id int, key string, quota int, unlimited bool) (bool, 
 	if quota == 0 {
 		return true, nil
 	}
+	if identity.IsOAuthAccount(key) {
+		return identity.OAuthQuotaDelta(id, key, -quota, true)
+	}
 	if unlimited {
 		return true, identity.DecreaseTokenQuota(id, key, quota)
 	}

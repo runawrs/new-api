@@ -119,6 +119,10 @@ func setTokenAutoGroups(c contract.Context, token *Token, groups []string) bool 
 }
 
 func GetAllTokens(c contract.Context) {
+	if c.Query("view") == "management" {
+		oauthManagementList(c)
+		return
+	}
 	userId := c.GetInt("id")
 	pageInfo := common.GetPageQuery(c)
 	tokens, err := GetAllUserTokens(userId, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
@@ -133,6 +137,10 @@ func GetAllTokens(c contract.Context) {
 }
 
 func SearchTokens(c contract.Context) {
+	if c.Query("view") == "management" {
+		oauthManagementList(c)
+		return
+	}
 	userId := c.GetInt("id")
 	keyword := c.Query("keyword")
 	token := c.Query("token")
@@ -336,7 +344,7 @@ func AddToken(c contract.Context) {
 		CrossGroupRetry:    token.CrossGroupRetry,
 		AutoGroups:         token.AutoGroups,
 	}
-	err = cleanToken.Insert()
+	err = insertOrdinaryToken(&cleanToken)
 	if err != nil {
 		common.CtxApiError(c, err)
 		return

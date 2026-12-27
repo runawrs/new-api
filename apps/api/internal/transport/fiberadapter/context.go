@@ -419,7 +419,7 @@ func (r *requestContext) ContentType() string {
 	if index := strings.IndexByte(contentType, ';'); index != -1 {
 		contentType = contentType[:index]
 	}
-	return strings.TrimSpace(contentType)
+	return strings.ToLower(strings.TrimSpace(contentType))
 }
 
 func (r *requestContext) ContentLength() int64 { return r.req.ContentLength }

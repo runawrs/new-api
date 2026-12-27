@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { saveConsentReturn } from '@/features/auth/lib/consent-return'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link } from '@tanstack/react-router'
 import axios from 'axios'
@@ -171,6 +172,7 @@ export function UserAuthForm({
           if (!res.data.flow_token) {
             throw new Error(t('Login flow expired. Please sign in again.'))
           }
+          saveConsentReturn('otp:' + res.data.flow_token, redirectTo)
           setPending2FAFlowToken(res.data.flow_token)
           redirectTo2FA()
           return

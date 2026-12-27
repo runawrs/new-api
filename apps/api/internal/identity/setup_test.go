@@ -41,6 +41,12 @@ func setupIdentityTestDB(t *testing.T) {
 		&User{},
 		&UserSession{},
 		&AuthFlow{},
+		&OAuthClient{},
+		&OAuthGrant{},
+		&OAuthGroupKey{},
+		&OAuthAccess{},
+		&OAuthEvent{},
+
 		&ExternalIdentityClaim{},
 		&Token{},
 		&PasskeyCredential{},

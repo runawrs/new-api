@@ -34,7 +34,12 @@ func Cache() func(c contract.Context) {
 		// changes change the URL; browsers may cache forever.
 		// everything else → one week.
 		directive := defaultDirective
-		if uri == "/" {
+		if strings.HasPrefix(c.Path(), "/oauth-consent") {
+			c.SetHeader("Content-Security-Policy", "frame-ancestors 'none'")
+			c.SetHeader("X-Frame-Options", "DENY")
+			c.SetHeader("Referrer-Policy", "no-referrer")
+			directive = "no-store"
+		} else if uri == "/" {
 			directive = "no-cache"
 		} else {
 			for _, entry := range cacheDirectives {

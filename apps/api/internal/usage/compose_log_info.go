@@ -98,6 +98,10 @@ func GenerateTextOtherInfo(ctx contract.Context, relayInfo *relaycommon.RelayInf
 		}
 	}
 
+	if ctx != nil && ctx.GetInt("oauth_group_id") > 0 {
+		adminInfo["oauth_client_id"] = ctx.GetString("oauth_client_id")
+		adminInfo["oauth_group_id"] = ctx.GetInt("oauth_group_id")
+	}
 	other["admin_info"] = adminInfo
 	appendRequestPath(ctx, relayInfo, other)
 	appendRequestConversionChain(relayInfo, other)

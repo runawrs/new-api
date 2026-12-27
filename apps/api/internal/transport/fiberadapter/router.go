@@ -680,7 +680,7 @@ func (e engine) UseRequestLog(format func(contract.RequestLog) string) {
 	e.Use(func(c contract.Context) {
 		start := time.Now()
 		path := c.Path()
-		if raw := c.RawQuery(); raw != "" {
+		if raw := c.RawQuery(); raw != "" && !strings.HasPrefix(strings.ToLower(path), "/oauth") && !strings.HasPrefix(strings.ToLower(path), "/api/oauth") && path != "/sign-in" {
 			path += "?" + redactQueryKeys(raw)
 		}
 

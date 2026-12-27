@@ -1,6 +1,8 @@
 package task
 
 import (
+	"github.com/QuantumNous/new-api/internal/identity"
+	"github.com/QuantumNous/new-api/internal/transport/contract"
 	"errors"
 	"github.com/QuantumNous/new-api/internal/common/dbx"
 
@@ -216,4 +218,20 @@ func recordExist(err error) (bool, error) {
 		return false, nil
 	}
 	return false, err
+}
+
+// Task ownership is narrower than account ownership for delegated clients.
+// Missing origin metadata cannot establish permission to read legacy results.
+func TaskForCaller(c contract.Context, uid int, taskID string) (*Task, bool, error) {
+	t, found, err := GetByTaskId(uid, taskID)
+	if err != nil || !found || c.GetInt("oauth_group_id") == 0 {
+		return t, found, err
+	}
+	raw, ok := c.Get("oauth_parent")
+	parent, valid := raw.(*identity.Token)
+	if !ok || !valid || t.PrivateData.TokenId != parent.Id || t.Group != parent.Group ||
+		t.PrivateData.OAuthGroupID != parent.OAuthGroupID || !identity.OAuthModelAllowed(parent, t.Properties.OriginModelName) {
+		return nil, false, nil
+	}
+	return t, true, nil
 }

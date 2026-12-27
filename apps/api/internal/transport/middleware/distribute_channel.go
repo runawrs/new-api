@@ -22,6 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/internal/constant"
 	taskdto "github.com/QuantumNous/new-api/internal/dto"
 	"github.com/QuantumNous/new-api/internal/i18n"
+	"github.com/QuantumNous/new-api/internal/identity"
 	relayconstant "github.com/QuantumNous/new-api/internal/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -45,6 +46,22 @@ func Distribute() func(c contract.Context) {
 		if err != nil {
 			abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.TCtx(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
 			return
+		}
+		if raw, delegated := c.Get("oauth_parent"); delegated {
+			t := raw.(*identity.Token)
+			if id := c.Param("video_id"); id != "" {
+				origin, found, err := taskcap.TaskForCaller(c, t.UserId, id)
+				if err != nil || !found {
+					abortWithOpenAiMessage(c, http.StatusNotFound, "task_not_found")
+					return
+				}
+				modelRequest.Model = origin.Properties.OriginModelName
+			}
+			if ok || (modelRequest.Group != "" && modelRequest.Group != t.Group) || !oauthBodyMatches(c, modelRequest.Model, t.Group) ||
+				!identity.OAuthModelAllowed(t, modelRequest.Model) {
+				abortWithOpenAiMessage(c, http.StatusForbidden, "access_denied")
+				return
+			}
 		}
 		if ok {
 			id, err := strconv.Atoi(channelId.(string))
@@ -72,7 +89,7 @@ func Distribute() func(c contract.Context) {
 			// Select a channel for the user
 			// check token model mapping
 			modelLimitEnable := common.GetCtxKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
-			if modelLimitEnable {
+			if modelLimitEnable && c.GetInt("oauth_group_id") == 0 {
 				s, ok := common.GetCtxKey(c, constant.ContextKeyTokenModelLimit)
 				if !ok {
 					// token model limit is empty, all models are not allowed
@@ -480,7 +497,7 @@ func getModelRequest(c contract.Context) (*ModelRequest, bool, error) {
 // modelRequest.Model 为空而误报 "This token has no access to model"。
 // 从已存储的任务记录中回填 OriginModelName 即可让校验走在正确的模型上。
 func getTaskOriginModelName(c contract.Context) string {
-	if !common.GetCtxKeyBool(c, constant.ContextKeyTokenModelLimitEnabled) {
+	if c.GetInt("oauth_group_id") == 0 && !common.GetCtxKeyBool(c, constant.ContextKeyTokenModelLimitEnabled) {
 		return ""
 	}
 	taskId := c.Param("task_id")
@@ -490,7 +507,7 @@ func getTaskOriginModelName(c contract.Context) string {
 	if taskId == "" {
 		return ""
 	}
-	if task, exist, err := taskcap.GetByTaskId(c.GetInt("id"), taskId); err == nil && exist && task != nil {
+	if task, exist, err := taskcap.TaskForCaller(c, c.GetInt("id"), taskId); err == nil && exist && task != nil {
 		return task.Properties.OriginModelName
 	}
 	return ""
@@ -594,4 +611,36 @@ func extractModelNameFromGeminiPath(path string) string {
 
 	// 返回模型名部分
 	return path[startIndex : startIndex+colonIndex]
+}
+
+// Reject conflicting routing fields before the relay and its protocol-specific
+// decoder can interpret the same JSON differently.
+func oauthBodyMatches(c contract.Context, model, group string) bool {
+	if c.Method() != "POST" {
+		return true
+	}
+	if c.ContentType() != "application/json" {
+		return true
+	}
+	body, err := c.RawBody()
+	if err != nil || !gjson.ValidBytes(body) {
+		return false
+	}
+	seenModel, seenGroup, valid := false, false, true
+	gjson.ParseBytes(body).ForEach(func(k, v gjson.Result) bool {
+		switch strings.ToLower(k.String()) {
+		case "model":
+			name := v.String()
+			if strings.HasPrefix(c.Path(), "/v1/responses/compact") {
+				name = ratio_setting.WithCompactModelSuffix(name)
+			}
+			valid = !seenModel && v.Type == gjson.String && name == model
+			seenModel = true
+		case "group":
+			valid = !seenGroup && v.Type == gjson.String && v.String() == group
+			seenGroup = true
+		}
+		return valid
+	})
+	return valid
 }

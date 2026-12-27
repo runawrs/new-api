@@ -30,7 +30,11 @@ func ServeStatic(router contract.Engine, assets WebAssets) {
 			handler.RelayNotFound(cc)
 			return
 		}
-		cc.SetHeader("Cache-Control", "no-cache")
+		if strings.HasPrefix(cc.Path(), "/oauth-consent") {
+			cc.SetHeader("Cache-Control", "no-store")
+		} else {
+			cc.SetHeader("Cache-Control", "no-cache")
+		}
 		_ = cc.Data(http.StatusOK, "text/html; charset=utf-8", assets.IndexPage)
 	})
 }

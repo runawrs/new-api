@@ -15,6 +15,10 @@ import (
 )
 
 type Token struct {
+	Kind               int     `json:"-" gorm:"not null;default:0"`
+	QuotaVersion       int64   `json:"-" gorm:"not null;default:0"`
+	OAuthGroupID       int     `json:"-" gorm:"-"`
+	OAuthClientID      string  `json:"-" gorm:"-"`
 	Id                 int     `json:"id"`
 	UserId             int     `json:"user_id" gorm:"index"`
 	Key                string  `json:"key" gorm:"type:varchar(128);uniqueIndex"`
@@ -131,13 +135,18 @@ func (token *Token) GetIpLimits() []string {
 func GetAllUserTokens(userId int, startIdx int, num int) ([]*Token, error) {
 	var tokens []*Token
 	var err error
-	err = dbx.DB.Where("user_id = ?", userId).Order("id desc").Limit(num).Offset(startIdx).Find(&tokens).Error
+	err = dbx.DB.Where("user_id = ? AND kind = 0", userId).Order("id desc").Limit(num).Offset(startIdx).Find(&tokens).Error
 	return tokens, err
 }
 
 const searchHardLimit = 100
 
 func SearchUserTokens(userId int, keyword string, token string, offset int, limit int) (tokens []*Token, total int64, err error) {
+	return searchTokens(userId, keyword, token, offset, limit, false)
+}
+
+func searchTokens(userId int, keyword, token string, offset, limit int, management bool) (tokens []*Token, total int64, err error) {
+	hasKeyQuery := token != ""
 	// model 层强制截断
 	if limit <= 0 || limit > searchHardLimit {
 		limit = searchHardLimit
@@ -166,6 +175,11 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 
 	baseQuery := dbx.DB.Model(&Token{}).Where("user_id = ?", userId)
 
+	if management && !hasKeyQuery {
+		baseQuery = baseQuery.Where("kind IN ?", []int{0, OAuthParent})
+	} else {
+		baseQuery = baseQuery.Where("kind = 0")
+	}
 	// 非空才加 LIKE 条件，空则跳过（不过滤该字段）
 	if keyword != "" {
 		keywordPattern, err := dbx.SanitizeLikePattern(keyword)
@@ -244,7 +258,7 @@ func GetTokenByIds(id int, userId int) (*Token, error) {
 	}
 	token := Token{Id: id, UserId: userId}
 	var err error = nil
-	err = dbx.DB.First(&token, "id = ? and user_id = ?", id, userId).Error
+	err = dbx.DB.First(&token, "id = ? and user_id = ? AND kind = 0", id, userId).Error
 	return &token, err
 }
 
@@ -259,6 +273,9 @@ func GetTokenById(id int) (*Token, error) {
 }
 
 func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
+	if IsOAuthAccount(key) || strings.HasPrefix(key, "og1_") {
+		return nil, gorm.ErrRecordNotFound
+	}
 	if !fromDB && common.RedisEnabled {
 		// Try Redis first
 		token, err := CacheGetTokenByKey(key)
@@ -268,7 +285,7 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 		// Don't return error - fall through to DB
 	}
 	token = &Token{}
-	if err = dbx.DB.Where(dbx.KeyCol()+" = ?", key).First(token).Error; err != nil {
+	if err = dbx.DB.Where(dbx.KeyCol()+" = ? AND kind = 0", key).First(token).Error; err != nil {
 		return nil, err
 	}
 	if common.RedisEnabled {
@@ -335,7 +352,7 @@ func DeleteTokenById(id int, userId int) (err error) {
 		return errors.New("id 或 userId 为空！")
 	}
 	token := Token{Id: id, UserId: userId}
-	err = dbx.DB.Where(token).First(&token).Error
+	err = dbx.DB.Where(token).Where("kind = 0").First(&token).Error
 	if err != nil {
 		return err
 	}
@@ -345,6 +362,10 @@ func DeleteTokenById(id int, userId int) (err error) {
 func IncreaseTokenQuota(tokenId int, key string, quota int) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
+	}
+	if IsOAuthAccount(key) {
+		_, err = OAuthQuotaDelta(tokenId, key, quota, false)
+		return err
 	}
 	if common.RedisEnabled {
 		gopool.Go(func() {
@@ -385,6 +406,10 @@ func init() {
 }
 
 func DecreaseTokenQuota(id int, key string, quota int) (err error) {
+	if IsOAuthAccount(key) && quota >= 0 {
+		_, err = OAuthQuotaDelta(id, key, -quota, false)
+		return err
+	}
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
@@ -416,7 +441,7 @@ func decreaseTokenQuota(id int, quota int) (err error) {
 // CountUserTokens returns total number of tokens for the given user, used for pagination
 func CountUserTokens(userId int) (int64, error) {
 	var total int64
-	err := dbx.DB.Model(&Token{}).Where("user_id = ?", userId).Count(&total).Error
+	err := dbx.DB.Model(&Token{}).Where("user_id = ? AND kind = 0", userId).Count(&total).Error
 	return total, err
 }
 
@@ -433,11 +458,17 @@ func BatchDeleteTokens(ids []int, userId int) (int, error) {
 		tx.Rollback()
 		return 0, err
 	}
+	for _, t := range tokens {
+		if t.Kind != 0 {
+			tx.Rollback()
+			return 0, ErrTokenInvalid
+		}
+	}
 	if err := invalidateTokensCache(tokens); err != nil {
 		common.SysLog("failed to invalidate token cache before batch delete: " + err.Error())
 	}
 
-	if err := tx.Where("user_id = ? AND id IN (?)", userId, ids).Delete(&Token{}).Error; err != nil {
+	if err := tx.Where("user_id = ? AND id IN (?) AND kind = 0", userId, ids).Delete(&Token{}).Error; err != nil {
 		tx.Rollback()
 		return 0, err
 	}
@@ -451,9 +482,14 @@ func BatchDeleteTokens(ids []int, userId int) (int, error) {
 
 func GetTokenKeysByIds(ids []int, userId int) ([]Token, error) {
 	var tokens []Token
-	err := dbx.DB.Select("id", dbx.KeyCol()).
+	err := dbx.DB.Select("id", "kind", dbx.KeyCol()).
 		Where("user_id = ? AND id IN (?)", userId, ids).
 		Find(&tokens).Error
+	for _, t := range tokens {
+		if t.Kind != 0 {
+			return nil, ErrTokenInvalid
+		}
+	}
 	return tokens, err
 }
 

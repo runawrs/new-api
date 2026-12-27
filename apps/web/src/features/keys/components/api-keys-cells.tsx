@@ -49,12 +49,12 @@ export function ApiKeyCell({ apiKey }: { apiKey: ApiKey }) {
   const maskedKey = `sk-${apiKey.key}`
 
   const handleCopy = useCallback(async () => {
-    const realKey = resolvedFullKey || (await resolveRealKey(apiKey.id))
+    const realKey = resolvedFullKey || (await resolveRealKey(apiKey))
     if (!realKey) return
 
     const ok = await copyToClipboard(realKey)
     if (ok) markKeyCopied(apiKey.id)
-  }, [resolvedFullKey, resolveRealKey, apiKey.id, markKeyCopied])
+  }, [resolvedFullKey, resolveRealKey, apiKey, markKeyCopied])
 
   let copyIcon = <Copy className='size-3.5' />
   let copyTooltip = t('Copy API key')

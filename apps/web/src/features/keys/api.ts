@@ -20,6 +20,7 @@ import { api } from '@/lib/api'
 
 import type {
   ApiKey,
+  ManagedKey,
   ApiResponse,
   GetAllApiKeysResponse,
   GetApiKeysParams,
@@ -52,9 +53,13 @@ const PAGE_FETCH_CONCURRENCY = 8
 // (20 000 keys) it reports failure instead of looping forever.
 export async function getAllApiKeys(): Promise<GetAllApiKeysResponse> {
   const seenIds = new Set<number>()
-  const items: ApiKey[] = []
+  const items: ManagedKey[] = []
+  const pageRequest = async (p: number): Promise<GetAllApiKeysResponse> => {
+    const response = await api.get(`/api/token/?p=${p}&size=${API_KEYS_PAGE_SIZE}&view=management`)
+    return response.data
+  }
 
-  const collect = (pageItems: ApiKey[]) => {
+  const collect = (pageItems: ManagedKey[]) => {
     for (const item of pageItems) {
       if (seenIds.has(item.id)) continue
       seenIds.add(item.id)
@@ -62,7 +67,7 @@ export async function getAllApiKeys(): Promise<GetAllApiKeysResponse> {
     }
   }
 
-  const first = await getApiKeys({ p: 1, size: API_KEYS_PAGE_SIZE })
+  const first = await pageRequest(1)
   if (!first.success || !first.data) {
     return {
       success: false,
@@ -89,7 +94,7 @@ export async function getAllApiKeys(): Promise<GetAllApiKeysResponse> {
       (_, index) => start + index
     )
     const results = await Promise.all(
-      batch.map((page) => getApiKeys({ p: page, size: API_KEYS_PAGE_SIZE }))
+      batch.map((page) => pageRequest(page))
     )
 
     for (const result of results) {

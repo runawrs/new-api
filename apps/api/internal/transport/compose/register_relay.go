@@ -23,7 +23,9 @@ func SetRelayRouter(router contract.Engine) {
 	{
 		modelsRouter.GET("", func(cc contract.Context) {
 			switch {
-			case cc.Header("x-api-key") != "" && cc.Header("anthropic-version") != "":
+			case cc.GetBool("oauth_google"):
+				handler.ListModels(cc, constant.ChannelTypeGemini)
+			case (cc.GetBool("oauth_anthropic") || cc.Header("x-api-key") != "") && cc.Header("anthropic-version") != "":
 				handler.ListModels(cc, constant.ChannelTypeAnthropic)
 			case cc.Header("x-goog-api-key") != "" || cc.Query("key") != "": // 单独的适配
 				handler.RetrieveModel(cc, constant.ChannelTypeGemini)
@@ -34,7 +36,7 @@ func SetRelayRouter(router contract.Engine) {
 
 		modelsRouter.GET("/:model", func(cc contract.Context) {
 			switch {
-			case cc.Header("x-api-key") != "" && cc.Header("anthropic-version") != "":
+			case (cc.GetBool("oauth_anthropic") || cc.Header("x-api-key") != "") && cc.Header("anthropic-version") != "":
 				handler.RetrieveModel(cc, constant.ChannelTypeAnthropic)
 			default:
 				handler.RetrieveModel(cc, constant.ChannelTypeOpenAI)

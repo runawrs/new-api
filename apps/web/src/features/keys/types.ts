@@ -53,7 +53,8 @@ export const apiKeySchema = z.object({
   setting: z.string().nullish().default(''),
 })
 
-export type ApiKey = z.infer<typeof apiKeySchema>
+export type ApiKey = z.infer<typeof apiKeySchema> & { kind?: 'ordinary' }
+export type ManagedKey = ApiKey | import('@/features/oauth2/policy').Grant
 
 // ============================================================================
 // API Request/Response Types
@@ -85,7 +86,7 @@ export interface GetAllApiKeysResponse {
   success: boolean
   message?: string
   data?: {
-    items: ApiKey[]
+    items: ManagedKey[]
     total: number
   }
 }

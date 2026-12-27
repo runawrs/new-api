@@ -242,7 +242,7 @@ func ListModels(c contract.Context, modelType int) {
 	for _, modelName := range models {
 		if modelLimitEnable {
 			matchingName := ratio_setting.FormatMatchingModelName(modelName)
-			if !tokenModelLimit[modelName] && !tokenModelLimit[matchingName] {
+			if !tokenModelLimit[modelName] && (c.GetInt("oauth_group_id") > 0 || !tokenModelLimit[matchingName]) {
 				continue
 			}
 		}
@@ -328,6 +328,22 @@ func EnabledListModels(c contract.Context) {
 
 func RetrieveModel(c contract.Context, modelType int) {
 	modelId := c.Param("model")
+	if raw, ok := c.Get("oauth_parent"); ok {
+		t := raw.(*identity.Token)
+		settings, _ := identity.GetUserSetting(t.UserId, false)
+		if !identity.OAuthModelAllowed(t, modelId) || (!channel.SelfUseModeEnabled && !settings.AcceptUnsetRatioModel && !helper.HasModelBillingConfig(modelId)) {
+			_ = c.JSON(404, common.H{"error": common.H{"code": "model_not_found"}})
+			return
+		}
+		visible := buildOpenAIModel(modelId, getPreferredModelOwners([]string{modelId}, []string{t.Group}))
+		if modelType == constant.ChannelTypeAnthropic {
+			_ = c.JSON(200, dto.AnthropicModel{ID: visible.Id, DisplayName: visible.Id, Type: "model",
+				CreatedAt: time.Unix(int64(visible.Created), 0).UTC().Format(time.RFC3339)})
+			return
+		}
+		_ = c.JSON(200, visible)
+		return
+	}
 	if aiModel, ok := openAIModelsMap[modelId]; ok {
 		switch modelType {
 		case constant.ChannelTypeAnthropic:

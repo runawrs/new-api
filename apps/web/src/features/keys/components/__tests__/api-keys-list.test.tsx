@@ -260,3 +260,49 @@ describe('API key list renders every key without a pager', () => {
     })
   })
 })
+
+test('a delegated app renders one row without a secret or copy control', async () => {
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  mountedRoots.push(root)
+  const get = apiClient.get
+  const urls: string[] = []
+  const grant = {
+    kind: 'oauth', id: 77, grant_id: 12, name: 'External app', version: 4,
+    status: 1, groups: ['default', 'vip'], pending: [], models: ['model-a'],
+    model_limits_enabled: true, unlimited_quota: false, expired_time: -1,
+    remain_quota_display: 70, used_quota_display: 30, quota_version: 2,
+    client_id: 'app', setting: '', allow_ips: '',
+  }
+  apiClient.get = async (url) => {
+    urls.push(url)
+    if (url.startsWith('/api/token/?')) {
+      return { data: { success: true, data: { items: [grant], total: 1 } } }
+    }
+    if (url === '/api/user/oauth-grants/12') {
+      return { data: { success: true, data: { ...grant, options: { default: ['model-a'], vip: [] } } } }
+    }
+    return get(url)
+  }
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nextProvider i18n={i18n}>
+          <TooltipProvider><ApiKeysProvider><ApiKeysList /></ApiKeysProvider></TooltipProvider>
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+  })
+  await waitForCondition(() => !!container.querySelector('[data-api-key-id="77"]'), 'missing application')
+  assert.equal(container.querySelectorAll('[data-api-key-id]').length, 1)
+  assert.ok(container.textContent?.includes('default, vip'))
+  assert.ok(urls.some((url) => url.includes('view=management')))
+  const edit = container.querySelector<HTMLButtonElement>('li button')
+  assert.ok(edit)
+  await act(async () => { edit.click() })
+  await waitForCondition(() => !!container.querySelector('form'), 'missing policy form')
+  assert.equal(container.textContent?.includes('sk-'), false)
+  assert.equal(container.querySelector('[aria-label="Copy API key"]'), null)
+  assert.equal(urls.some((url) => url.endsWith('/key')), false)
+})

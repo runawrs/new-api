@@ -911,6 +911,11 @@ func deleteUserAuthenticationData(tx *gorm.DB, userId int) error {
 		&TwoFA{},
 		&UserSession{},
 		&AuthFlow{},
+		&OAuthGrant{},
+		&OAuthGroupKey{},
+		&OAuthAccess{},
+		&OAuthEvent{},
+
 		&PasskeyCredential{},
 		&Token{},
 	} {

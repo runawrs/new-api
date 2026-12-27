@@ -95,6 +95,10 @@ func authFlowTokenHash(token string) string {
 }
 
 func CreateAuthFlow(input AuthFlowCreate) (string, *AuthFlow, error) {
+	return createAuthFlowTx(dbx.DB, input)
+}
+
+func createAuthFlowTx(tx *gorm.DB, input AuthFlowCreate) (string, *AuthFlow, error) {
 	if strings.TrimSpace(input.Purpose) == "" || input.ExpiresAt.IsZero() || !input.ExpiresAt.After(time.Now()) {
 		return "", nil, ErrAuthFlowInvalid
 	}
@@ -113,7 +117,7 @@ func CreateAuthFlow(input AuthFlowCreate) (string, *AuthFlow, error) {
 		Payload:   input.Payload,
 		ExpiresAt: input.ExpiresAt,
 	}
-	if err := dbx.DB.Create(flow).Error; err != nil {
+	if err := tx.Create(flow).Error; err != nil {
 		return "", nil, err
 	}
 	return token, flow, nil
@@ -232,6 +236,11 @@ func ConsumeAuthFlowWithAction(token string, match AuthFlowMatch, action func(tx
 
 func DeleteExpiredAuthFlows(now time.Time) error {
 	cutoff := now.Add(-AuthFlowDefaultCleanupRetention)
+	if dbx.DB.Migrator().HasTable(&OAuthAccess{}) {
+		if err := dbx.DB.Where("expires < ?", cutoff.Unix()).Delete(&OAuthAccess{}).Error; err != nil {
+			return err
+		}
+	}
 	return dbx.DB.Where("expires_at < ? OR (consumed_at IS NOT NULL AND consumed_at < ?)", cutoff, cutoff).
 		Delete(&AuthFlow{}).Error
 }

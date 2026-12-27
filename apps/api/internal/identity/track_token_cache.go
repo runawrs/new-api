@@ -51,7 +51,7 @@ func InvalidateTokenCacheForMutation(key string) error {
 // field of a live hash.
 // 返回值：0=被 fence 拦截，1=完成初始化，2=哈希已存在，仅刷新 TTL。
 func CacheInitToken(token Token) (int, error) {
-	if !common.RedisEnabled {
+	if !common.RedisEnabled || token.Kind != 0 {
 		return 0, nil
 	}
 	allowIps := ""

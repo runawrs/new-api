@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
 
+import { OAuthApplications } from '@/features/oauth2/applications'
 import { CopyButton } from '@/components/copy-button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
@@ -364,6 +365,7 @@ export function OAuthSection(props: OAuthSectionProps) {
 
   return (
     <>
+      <OAuthApplications />
       <FormNavigationGuard when={form.formState.isDirty} />
 
       <SettingsSection title={t('OAuth Integrations')}>

@@ -35,7 +35,7 @@ type ApiKeysContextType = {
   triggerRefresh: () => void
   resolvedKey: string
   setResolvedKey: React.Dispatch<React.SetStateAction<string>>
-  resolveRealKey: (id: number) => Promise<string | null>
+  resolveRealKey: (row: ApiKey) => Promise<string | null>
   resolvedKeys: Record<number, string>
   loadingKeys: Record<number, boolean>
   copiedKeyId: number | null
@@ -73,7 +73,9 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const resolveRealKey = useCallback(
-    async (id: number): Promise<string | null> => {
+    async (row: ApiKey): Promise<string | null> => {
+      if (!row.key) return null
+      const id = row.id
       if (resolvedKeys[id]) return resolvedKeys[id]
       if (id in pendingRequests.current) return pendingRequests.current[id]
 

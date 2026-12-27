@@ -10,6 +10,12 @@ import (
 // migrations.go means that move does not have to edit a shared list.
 func init() {
 	dbx.RegisterMigrations(
+		dbx.Migration{Model: &OAuthClient{}, Name: "OAuthClient"},
+		dbx.Migration{Model: &OAuthGrant{}, Name: "OAuthGrant"},
+		dbx.Migration{Model: &OAuthGroupKey{}, Name: "OAuthGroupKey"},
+		dbx.Migration{Model: &OAuthAccess{}, Name: "OAuthAccess"},
+		dbx.Migration{Model: &OAuthEvent{}, Name: "OAuthEvent"},
+
 		dbx.Migration{Model: &Token{}, Name: "Token"},
 		dbx.Migration{Model: &User{}, Name: "User"},
 		dbx.Migration{Model: &UserSession{}, Name: "UserSession"},

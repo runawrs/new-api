@@ -56,7 +56,7 @@ func ResolveOriginTask(c contract.Context, info *relaycommon.RelayInfo) *dto.Tas
 		return nil
 	}
 
-	originTask, exist, err := taskcap.GetByTaskId(info.UserId, info.OriginTaskID)
+	originTask, exist, err := taskcap.TaskForCaller(c, info.UserId, info.OriginTaskID)
 	if err != nil {
 		return taskcap.TaskErrorWrapper(err, "get_origin_task_failed", http.StatusInternalServerError)
 	}
@@ -360,7 +360,7 @@ func sunoFetchByIDRespBodyBuilder(c contract.Context) (respBody []byte, taskResp
 	taskId := c.Param("id")
 	userId := c.GetInt("id")
 
-	originTask, exist, err := taskcap.GetByTaskId(userId, taskId)
+	originTask, exist, err := taskcap.TaskForCaller(c, userId, taskId)
 	if err != nil {
 		taskResp = taskcap.TaskErrorWrapper(err, "get_task_failed", http.StatusInternalServerError)
 		return
@@ -384,7 +384,7 @@ func videoFetchByIDRespBodyBuilder(c contract.Context) (respBody []byte, taskRes
 	}
 	userId := c.GetInt("id")
 
-	originTask, exist, err := taskcap.GetByTaskId(userId, taskId)
+	originTask, exist, err := taskcap.TaskForCaller(c, userId, taskId)
 	if err != nil {
 		taskResp = taskcap.TaskErrorWrapper(err, "get_task_failed", http.StatusInternalServerError)
 		return

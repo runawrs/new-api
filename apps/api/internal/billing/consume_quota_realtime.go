@@ -105,7 +105,7 @@ func PreWssConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInfo, 
 		}
 	}
 
-	token, err := identity.GetTokenByKey(strings.TrimPrefix(relayInfo.TokenKey, "sk-"), false)
+	token, err := identity.BillingToken(relayInfo.TokenId, strings.TrimPrefix(relayInfo.TokenKey, "sk-"))
 	if err != nil {
 		return err
 	}
@@ -420,7 +420,7 @@ func PreConsumeTokenQuota(relayInfo *relaycommon.RelayInfo, quota int) error {
 	}
 	if !reserved {
 		remainQuota := 0
-		if token, tokenErr := identity.GetTokenByKey(relayInfo.TokenKey, false); tokenErr == nil && token != nil {
+		if token, tokenErr := identity.BillingToken(relayInfo.TokenId, relayInfo.TokenKey); tokenErr == nil && token != nil {
 			remainQuota = token.RemainQuota
 		}
 		return fmt.Errorf("token quota is not enough, token remain quota: %s, need quota: %s", logger.FormatQuota(remainQuota), logger.FormatQuota(quota))

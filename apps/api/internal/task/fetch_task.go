@@ -108,7 +108,7 @@ func sunoFetchByIDRespBodyBuilder(c contract.Context) (respBody []byte, taskResp
 	taskId := c.Param("id")
 	userId := c.GetInt("id")
 
-	originTask, exist, err := GetByTaskId(userId, taskId)
+	originTask, exist, err := TaskForCaller(c, userId, taskId)
 	if err != nil {
 		return nil, &dto.TaskError{
 			Code:       "get_task_failed",
@@ -138,7 +138,7 @@ func videoFetchByIDRespBodyBuilder(c contract.Context) (respBody []byte, taskRes
 	}
 	userId := c.GetInt("id")
 
-	originTask, exist, err := GetByTaskId(userId, taskId)
+	originTask, exist, err := TaskForCaller(c, userId, taskId)
 	if err != nil {
 		return nil, &dto.TaskError{
 			Code:       "get_task_failed",

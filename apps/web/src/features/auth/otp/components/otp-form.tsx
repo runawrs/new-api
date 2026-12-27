@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { takeConsentReturn } from '@/features/auth/lib/consent-return'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Loader2 } from 'lucide-react'
 import { useState } from 'react'
@@ -115,7 +116,7 @@ export function OtpForm({ className, ...props }: OtpFormProps) {
         throw new Error(t('Login failed'))
       }
 
-      await handleLoginSuccess(res.data)
+      await handleLoginSuccess(res.data, takeConsentReturn('otp:' + pending2FAFlowToken))
       toast.success(t('Signed in'))
     } catch (error) {
       // eslint-disable-next-line no-console

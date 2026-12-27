@@ -32,6 +32,7 @@ DELETE /api/user/qq/bind
 DELETE /api/user/self
 DELETE /api/user/sessions/:sid
 DELETE /api/vendors/:id
+GET /.well-known/openid-configuration
 GET /api/about
 GET /api/authz/catalog
 GET /api/channel/
@@ -97,6 +98,10 @@ GET /api/oauth/:provider
 GET /api/oauth/telegram/bind/:flow_token
 GET /api/oauth/telegram/login
 GET /api/oauth/wechat
+GET /api/oauth2/authorize
+GET /api/oauth2/clients
+GET /api/oauth2/jwks
+GET /api/oauth2/userinfo
 GET /api/option/
 GET /api/option/channel_affinity_cache
 GET /api/option/smtp_pool_status
@@ -167,6 +172,8 @@ GET /api/user/codepay/notify
 GET /api/user/epay/notify
 GET /api/user/groups
 GET /api/user/models
+GET /api/user/oauth-grants
+GET /api/user/oauth-grants/:id
 GET /api/user/oauth/bindings
 GET /api/user/passkey
 GET /api/user/qq/bind
@@ -184,7 +191,9 @@ GET /api/vendors/:id
 GET /api/vendors/search
 GET /api/verification
 GET /api/wallpaper
+PATCH /api/oauth2/clients/:id
 PATCH /api/subscription/admin/plans/:id
+PATCH /api/user/oauth-grants/:id
 POST /api/channel/
 POST /api/channel/:id/codex/refresh
 POST /api/channel/:id/codex/usage/reset
@@ -222,6 +231,13 @@ POST /api/oauth/email/bind
 POST /api/oauth/state
 POST /api/oauth/telegram/bind/start
 POST /api/oauth/wechat/bind
+POST /api/oauth2/clients
+POST /api/oauth2/consent
+POST /api/oauth2/consent/preview
+POST /api/oauth2/disconnect
+POST /api/oauth2/group-keys
+POST /api/oauth2/revoke
+POST /api/oauth2/token
 POST /api/option/payment_compliance
 POST /api/option/rest_model_ratio
 POST /api/option/waffo-pancake/pair
@@ -287,6 +303,8 @@ POST /api/user/epay/notify
 POST /api/user/login
 POST /api/user/login/2fa
 POST /api/user/manage
+POST /api/user/oauth-grants/:id/reissue
+POST /api/user/oauth-grants/:id/revoke
 POST /api/user/passkey/login/begin
 POST /api/user/passkey/login/finish
 POST /api/user/passkey/register/begin

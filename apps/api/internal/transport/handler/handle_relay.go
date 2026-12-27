@@ -1140,6 +1140,7 @@ func RelayTask(c contract.Context) {
 		task.PrivateData.BillingSource = relayInfo.BillingSource
 		task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 		task.PrivateData.TokenId = relayInfo.TokenId
+		task.PrivateData.OAuthGroupID = c.GetInt("oauth_group_id")
 		task.PrivateData.NodeName = common.NodeName
 		task.PrivateData.BillingContext = &taskdomain.TaskBillingContext{
 			ModelPrice:      relayInfo.PriceData.ModelPrice,

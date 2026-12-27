@@ -21,6 +21,7 @@ import {
   CardStaggerContainer,
   CardStaggerItem,
 } from '@/components/page-transition'
+import { ConnectedApplications } from '@/features/oauth2/applications'
 import { useStatus } from '@/hooks/use-status'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -70,6 +71,7 @@ export function Profile() {
                 />
                 <ProfileSecurityCard profile={profile} loading={loading} />
                 <LoginSessionsCard />
+                <ConnectedApplications />
               </div>
 
               <div className='max-xl:contents max-xl:space-y-0 space-y-4 sm:space-y-6 xl:sticky xl:top-6'>

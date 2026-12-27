@@ -343,6 +343,7 @@ func TokenAuthReadOnly() func(c contract.Context) {
 
 func TokenAuth() func(c contract.Context) {
 	return func(c contract.Context) {
+		original := c.Header("Authorization")
 		// 先检测是否为ws
 		if c.Headers().Get("Sec-WebSocket-Protocol") != "" {
 			// Sec-WebSocket-Protocol: realtime, openai-insecure-api-key.sk-xxx, openai-beta.realtime-v1
@@ -389,15 +390,38 @@ func TokenAuth() func(c contract.Context) {
 			if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
 				key = strings.TrimSpace(key[7:])
 			}
-			key = strings.TrimPrefix(key, "sk-")
-			parts = strings.Split(key, "-")
-			key = parts[0]
-		} else {
-			key = strings.TrimPrefix(key, "sk-")
-			parts = strings.Split(key, "-")
-			key = parts[0]
 		}
-		token, err := identity.ValidateUserToken(key)
+		key = strings.TrimPrefix(key, "sk-")
+		var token *identity.Token
+		var err error
+		if strings.HasPrefix(key, "og1_") {
+			sources := 0
+			for _, v := range []string{original, c.Header("x-api-key"), c.Header("x-goog-api-key")} {
+				if v != "" {
+					sources++
+				}
+			}
+			if sources != 1 || c.Query("key") != "" || c.Header("Sec-WebSocket-Protocol") != "" ||
+				c.Header("mj-api-secret") != "" || !oauthRelayRoute(c) {
+				abortWithOpenAiMessage(c, http.StatusForbidden, "access_denied")
+				return
+			}
+			token, err = identity.ResolveOAuthKey(key)
+			if err == nil {
+				c.Set("oauth_client_id", token.OAuthClientID)
+				c.Set("oauth_group_id", token.OAuthGroupID)
+				c.Set("oauth_parent", token)
+				c.Set("oauth_google", c.Header("x-goog-api-key") != "")
+				c.Set("oauth_anthropic", c.Header("x-api-key") != "")
+				// Upstream header pass-through must never forward a delegated secret.
+				c.Headers().Del("Authorization")
+				c.Headers().Del("x-api-key")
+				c.Headers().Del("x-goog-api-key")
+			}
+		} else {
+			parts = strings.Split(key, "-")
+			token, err = identity.ValidateUserToken(parts[0])
+		}
 		if token != nil {
 			id := c.GetInt("id")
 			if id == 0 {
@@ -517,4 +541,20 @@ func SetupContextForToken(c contract.Context, token *identity.Token, parts ...st
 		}
 	}
 	return nil
+}
+
+// An explicit route list prevents new management routes from implicitly
+// accepting a delegated credential when they reuse TokenAuth.
+func oauthRelayRoute(c contract.Context) bool {
+	switch c.Method()+" "+c.FullPath() {
+	case "GET /v1/models", "GET /v1/models/:model", "GET /v1beta/models", "GET /v1beta/openai/models",
+		"POST /v1/chat/completions", "POST /v1/completions", "POST /v1/responses", "POST /v1/responses/compact",
+		"POST /v1/messages", "POST /v1/embeddings", "POST /v1/rerank", "POST /v1/moderations",
+		"POST /v1/images/generations", "POST /v1/images/edits", "POST /v1/audio/speech",
+		"POST /v1/audio/transcriptions", "POST /v1/audio/translations", "POST /v1beta/models/*", "POST /v1beta/models/*path",
+		"POST /v1/video/generations", "POST /v1/videos", "POST /v1/videos/:video_id/remix",
+		"GET /v1/video/generations/:task_id", "GET /v1/videos/:task_id", "GET /v1/videos/:task_id/content":
+		return true
+	}
+	return false
 }

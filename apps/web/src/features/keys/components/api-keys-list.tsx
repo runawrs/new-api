@@ -38,6 +38,7 @@ import dayjs from '@/lib/dayjs'
 import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
+import { GrantRow } from '@/features/oauth2/policy'
 import { getAllApiKeys } from '../api'
 import { API_KEY_STATUS, ERROR_MESSAGES } from '../constants'
 import type { ApiKey } from '../types'
@@ -208,7 +209,7 @@ const ApiKeyRow = memo(function ApiKeyRow({
 
 export function ApiKeysList() {
   const { t, i18n } = useTranslation()
-  const { refreshTrigger } = useApiKeys()
+  const { refreshTrigger, triggerRefresh } = useApiKeys()
   const groupRatios = useGroupRatios()
   const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
@@ -293,7 +294,9 @@ export function ApiKeysList() {
       </div>
 
       <ul className='divide-border min-h-0 flex-1 divide-y overflow-auto rounded-lg border'>
-        {apiKeys.map((apiKey) => (
+        {apiKeys.map((apiKey) => apiKey.kind === 'oauth' ? (
+          <GrantRow key={apiKey.id} grant={apiKey} refresh={triggerRefresh} />
+        ) : (
           <ApiKeyRow
             key={apiKey.id}
             apiKey={apiKey}

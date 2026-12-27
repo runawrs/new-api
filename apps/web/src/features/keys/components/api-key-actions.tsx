@@ -93,22 +93,22 @@ export function ApiKeyActions({ apiKey }: { apiKey: ApiKey }) {
   const handleMenuOpenChange = useCallback(
     (open: boolean) => {
       if (open && !resolvedRealKey && !isRealKeyLoading) {
-        void resolveRealKey(apiKey.id)
+        void resolveRealKey(apiKey)
       }
     },
-    [apiKey.id, isRealKeyLoading, resolvedRealKey, resolveRealKey]
+    [apiKey, isRealKeyLoading, resolvedRealKey, resolveRealKey]
   )
 
   const getCachedRealKey = useCallback(() => {
     if (resolvedRealKey) return resolvedRealKey
-    void resolveRealKey(apiKey.id)
+    void resolveRealKey(apiKey)
     toast.info(t('API key is loading, please try again in a moment'))
     return null
-  }, [apiKey.id, resolvedRealKey, resolveRealKey, t])
+  }, [apiKey, resolvedRealKey, resolveRealKey, t])
 
   const handleOpenChatPreset = useCallback(
     async (preset: ChatPreset) => {
-      const realKey = await resolveRealKey(apiKey.id)
+      const realKey = await resolveRealKey(apiKey)
       if (!realKey) return
 
       if (preset.type === 'fluent') {
@@ -144,7 +144,7 @@ export function ApiKeyActions({ apiKey }: { apiKey: ApiKey }) {
         window.location.href = resolvedUrl
       }
     },
-    [resolveRealKey, apiKey.id, serverAddress, t]
+    [resolveRealKey, apiKey, serverAddress, t]
   )
 
   const handleToggleStatus = async (
@@ -263,7 +263,7 @@ export function ApiKeyActions({ apiKey }: { apiKey: ApiKey }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={async () => {
-            const realKey = await resolveRealKey(apiKey.id)
+            const realKey = await resolveRealKey(apiKey)
             if (!realKey) return
             setResolvedKey(realKey)
             setCurrentRow(apiKey)

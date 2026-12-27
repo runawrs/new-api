@@ -56,7 +56,11 @@ func writeVideoDataURL(c contract.Context, dataURL string) error {
 
 	stream := c.ResponseStream()
 	stream.SetHeader("Content-Type", mimeType)
-	stream.SetHeader("Cache-Control", "public, max-age=86400")
+	if c.GetInt("oauth_group_id") > 0 {
+		stream.SetHeader("Cache-Control", "private, no-store")
+	} else {
+		stream.SetHeader("Cache-Control", "public, max-age=86400")
+	}
 	stream.WriteHeader(http.StatusOK)
 	_, err = stream.Write(videoBytes)
 	return err
@@ -72,7 +76,7 @@ func VideoProxy(c contract.Context) {
 	}
 
 	userID := c.GetInt("id")
-	task, exists, err := GetByTaskId(userID, taskID)
+	task, exists, err := TaskForCaller(c, userID, taskID)
 	if err != nil {
 		logger.LogError(c.Context(), fmt.Sprintf("Failed to query task %s: %s", taskID, err.Error()))
 		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to query task")
@@ -212,7 +216,11 @@ func VideoProxy(c contract.Context) {
 	}
 
 	stream := c.ResponseStream()
-	stream.SetHeader("Cache-Control", "public, max-age=86400")
+	if c.GetInt("oauth_group_id") > 0 {
+		stream.SetHeader("Cache-Control", "private, no-store")
+	} else {
+		stream.SetHeader("Cache-Control", "public, max-age=86400")
+	}
 	stream.WriteHeader(resp.StatusCode)
 	if _, err = io.Copy(stream, resp.Body); err != nil {
 		logger.LogError(c.Context(), fmt.Sprintf("Failed to stream video content: %s", err.Error()))
