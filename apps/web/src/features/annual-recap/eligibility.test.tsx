@@ -23,6 +23,7 @@ import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 import { resetSharedDomWindow } from '@/test-utils/happy-dom-env'
 import { AnnualRecap } from './index'
+import { inviteURL } from './artwork'
 
 afterAll(resetSharedDomWindow)
 
@@ -65,4 +66,10 @@ test('a stale eligibility response cannot open a report after switching accounts
     api.defaults.adapter = adapter
     initial.setUser(initial.user)
   }
+})
+
+test('poster QR uses the canonical signup URL and preserves the exact invite code', () => {
+  expect(inviteURL('aB12')).toBe('https://castorice.shop/sign-up?aff=aB12')
+  const url = new URL(inviteURL('aB+9&test=1'))
+  expect([...url.searchParams]).toEqual([['aff', 'aB+9&test=1']])
 })

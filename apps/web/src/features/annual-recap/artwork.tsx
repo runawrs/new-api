@@ -16,14 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useRef } from 'react'
-import { useTranslation } from 'react-i18next'
-import { api, getSelf } from '@/lib/api'
-import OpenAI from '@lobehub/icons/es/OpenAI/components/Mono'
 import Claude from '@lobehub/icons/es/Claude/components/Color'
 import DeepSeek from '@lobehub/icons/es/DeepSeek/components/Color'
 import Gemini from '@lobehub/icons/es/Gemini/components/Color'
+import OpenAI from '@lobehub/icons/es/OpenAI/components/Mono'
+import { QRCodeSVG } from 'qrcode.react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { api, getSelf } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+
 import { dock, modal, style } from './art'
 
 const base = '/api/user/annual-recap/'
@@ -34,8 +37,38 @@ const icons = {
   openai: OpenAI,
 }
 
+export function inviteURL(code: string) {
+  return 'https://castorice.shop/sign-up?aff=' + encodeURIComponent(code)
+}
+
+type Invite = {
+  target: HTMLIFrameElement
+  code: string
+  nickname: string
+}
+
 export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
   const { t } = useTranslation()
+  const [invite, setInvite] = useState<Invite>()
+  const qr = useRef<SVGSVGElement>(null)
+  useEffect(() => {
+    if (
+      !invite ||
+      !qr.current ||
+      !invite.target.isConnected ||
+      useAuthStore.getState().auth.user?.id !== uid
+    )
+      return
+    invite.target.contentWindow?.postMessage(
+      {
+        type: 'annual:invite',
+        code: invite.code,
+        nickname: invite.nickname,
+        qr: new XMLSerializer().serializeToString(qr.current),
+      },
+      '*'
+    )
+  }, [invite, uid])
   const slot = useRef<HTMLSpanElement>(null)
   const icon = useRef<HTMLSpanElement>(null)
   useEffect(() => {
@@ -64,6 +97,7 @@ export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
     let active = false
     let frame: HTMLIFrameElement | undefined
     let busy = false
+    let inviting = false
     let report: Record<string, unknown> | undefined
     let previous = ''
     const lock = () => {
@@ -132,6 +166,7 @@ export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
     }
     const leave = () => {
       if (!frame) return
+      setInvite(undefined)
       frame.remove()
       frame = undefined
       report = undefined
@@ -163,7 +198,7 @@ export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
         const svg = Array.from(icon.current?.children ?? [])
           .find(
             (node) =>
-              node.getAttribute('data-model') === report?.favoriteModelKey,
+              node.getAttribute('data-model') === report?.favoriteModelKey
           )
           ?.querySelector('svg')
         frame.contentWindow?.postMessage(
@@ -172,8 +207,56 @@ export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
             report,
             icon: svg ? new XMLSerializer().serializeToString(svg) : null,
           },
-          '*',
+          '*'
         )
+      }
+      if (e.data?.type === 'annual:invite' && !inviting) {
+        const target = frame
+        inviting = true
+        try {
+          const { data } = await api.get('/api/user/aff', {
+            skipBusinessError: true,
+            disableDuplicate: true,
+            skipErrorHandler: true,
+          })
+          if (
+            !data.success ||
+            typeof data.data !== 'string' ||
+            !data.data.trim()
+          )
+            throw Error()
+          const user = useAuthStore.getState().auth.user
+          if (current() && frame === target && user?.id === uid)
+            setInvite({
+              target,
+              code: data.data.trim(),
+              nickname: user.display_name?.trim() || '星海旅人',
+            })
+        } catch {
+          if (current() && frame === target)
+            target.contentWindow?.postMessage({ type: 'annual:invite' }, '*')
+        } finally {
+          inviting = false
+        }
+        return
+      }
+      if (e.data?.type === 'annual:festive') {
+        const target = frame
+        let image: Blob | undefined
+        try {
+          const result = await fetch('/annual-recap-2026-festive.jpg', {
+            credentials: 'omit',
+          })
+          if (result.ok) image = await result.blob()
+        } catch {
+          /* The viewer offers a retry without losing the report. */
+        }
+        if (current() && frame === target)
+          target.contentWindow?.postMessage(
+            { type: 'annual:festive', image },
+            '*'
+          )
+        return
       }
       if (e.data?.type === 'annual:close') leave()
       if (e.data?.type !== 'annual:claim' || busy || !report || report.claimed)
@@ -190,7 +273,7 @@ export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
             skipBusinessError: true,
             disableDuplicate: true,
             skipErrorHandler: true,
-          },
+          }
         )
         claimed = !!result.data.success && !!result.data.data?.claimed
         if (result.data.message === 'wallet_limit')
@@ -214,7 +297,7 @@ export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
           report.claimed = claimed
           frame?.contentWindow?.postMessage(
             { type: 'annual:result', claimed, message },
-            '*',
+            '*'
           )
         }
       }
@@ -255,7 +338,7 @@ export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
         report = result.data.data
         frame = document.createElement('iframe')
         frame.title = title
-        frame.sandbox.add('allow-scripts')
+        frame.sandbox.add('allow-scripts', 'allow-downloads')
         frame.style.cssText =
           'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:100080;background:#05070c'
         frame.srcdoc = html
@@ -282,8 +365,17 @@ export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
   }, [uid, auto, t])
   return (
     <>
-      <span ref={slot} className="shrink-0" />
+      <span ref={slot} className='shrink-0' />
       <span ref={icon} hidden>
+        {invite && (
+          <QRCodeSVG
+            ref={qr}
+            value={inviteURL(invite.code)}
+            size={210}
+            level='M'
+            marginSize={4}
+          />
+        )}
         {Object.entries(icons).map(([key, Icon]) => (
           <span key={key} data-model={key}>
             <Icon size={64} />

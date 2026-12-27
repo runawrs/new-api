@@ -633,6 +633,30 @@
     .finale-view{max-height:100%;overflow:auto}
     @media(max-height:650px){.gift-svg{max-height:19vh}.finale-view{gap:8px}.gift-btn{padding:0}}
     @media(prefers-reduced-motion:reduce){.gift-btn,.pop-char{animation-duration:1ms!important}}
+    #share-poster, #posters button, #save-poster {
+      cursor:pointer;font:500 14px var(--font-sans);color:var(--ink-primary);
+      letter-spacing:.08em;border-radius:999px;padding:10px 22px;
+      border:1px solid var(--hairline);background:#ffffff09;text-decoration:none
+    }
+    #share-poster {color:#f3d7a0;border-color:#f3d7a044}
+    #posters {
+      margin:auto;width:100%;max-width:100%;height:100%;max-height:100%;
+      background:radial-gradient(ellipse at top,#121a2b,#05070c 70%);color:var(--ink-primary);border:none;
+      padding:max(env(safe-area-inset-top),14px) 14px max(env(safe-area-inset-bottom),14px)
+    }
+    #posters[open] {display:flex;flex-direction:column;align-items:center;gap:12px;overflow:auto}
+    #posters::backdrop {background:var(--bg-void)}
+    .poster-options,.poster-actions {display:flex;gap:8px;align-items:center;justify-content:center;flex-shrink:0}
+    .poster-options {margin-top:auto;border:1px solid var(--hairline);border-radius:32px;padding:4px}
+    #posters .poster-options button {border:0;background:none;padding:9px 20px}
+    #posters button[aria-pressed=true], #save-poster {background:#f5f6fb;color:#101521}
+    #posters figure {position:relative;width:min(100%,max(202px,calc((100dvh - 202px)*.75)),540px);aspect-ratio:3/4;flex:none;
+      border-radius:12px;box-shadow:0 12px 48px #0007;outline:1px solid var(--hairline);overflow:hidden}
+    #poster-image {width:100%;height:100%;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
+    #poster-info {position:absolute;top:46%;left:0;right:0;text-align:center;font-size:14px}
+    #posters small {color:var(--ink-secondary);font-size:12px;text-align:center}
+    .poster-actions {margin-bottom:auto}
+    #save-poster:focus-visible {outline:2px solid white;outline-offset:3px}
   </style>
 </head>
 <body>
@@ -667,6 +691,23 @@
     </footer>
   </div>
 
+  <dialog id="posters" aria-label="保存分享海报">
+    <div class="poster-options" role="group" aria-label="选择海报">
+      <button type="button" data-style="space" aria-pressed="true">深空星轨</button>
+      <button type="button" data-style="festive" aria-pressed="false">新春喜报</button>
+    </div>
+    <figure>
+      <img hidden id="poster-image" alt="我的 2026 年度回响分享海报">
+      <div id="poster-info" role="status"></div>
+    </figure>
+    <small>可长按图片保存 · 分享时会显示消费、奖励和邀请码</small>
+    <div class="poster-actions">
+      <button type="button" id="back-to-gift">返回礼盒</button>
+      <button hidden type="button" id="poster-retry">重新生成</button>
+      <a hidden id="save-poster" download>保存海报</a>
+    </div>
+  </dialog>
+
   <script>
 
     // This sandbox has no account token. Only its owning window can initialize it.
@@ -680,7 +721,7 @@
       const send = type => parent.postMessage({type}, '*');
       const skip = document.getElementById('skip-btn');
       document.getElementById('exit-btn').onclick = e => {e.stopPropagation(); send('annual:close')};
-      window.addEventListener('keydown', e => {if(e.key==='Escape') send('annual:close')});
+      window.addEventListener('keydown', e => {if(e.key==='Escape' && !posterDialog.open) send('annual:close')});
       skip.onclick = e => {e.stopPropagation(); updateSvgWaves(-1); mountFinaleGiftBox()};
       let busy = false;
       function refreshClaim(message) {
@@ -1035,6 +1076,732 @@
       for (const [node, suffix] of [[waveEcho,"echo"],[waveMain,"main"]]) {
         node.innerHTML = (event.data.icon && prepareLobeSvg(event.data.icon,suffix,theme.isMono)) || theme.buildFallbackSvg(suffix);
       }
+      // Keep all poster state inside this report. The host only sends the
+      // authenticated invitation and a bundled image, never a session token.
+      const posterDialog = document.getElementById("posters");
+      const preview = document.getElementById("poster-image");
+      const save = document.getElementById("save-poster");
+      const info = document.getElementById("poster-info");
+      const retry = document.getElementById("poster-retry");
+      const designs = posterDialog.querySelectorAll("[data-style]");
+      let design = "space", generation = 0;
+      const assets = new Map();
+
+      function requestAsset(type) {
+        if (!assets.has(type)) {
+          const pending = new Promise((resolve, reject) => {
+            const finish = () => {
+              clearTimeout(timer);
+              window.removeEventListener('message', receive);
+            };
+            const receive = e => {
+              if (e.source !== parent || e.origin !== event.origin || e.data?.type !== type) return;
+              finish();
+              if (type === "annual:invite" ? e.data.code && e.data.qr : e.data.image) resolve(e.data);
+              else reject(new Error('Missing asset'));
+            };
+            const timer = setTimeout(() => {finish(); reject(new Error('Timeout'))}, 15000);
+            window.addEventListener('message', receive);
+            send(type);
+          }).catch(error => {assets.delete(type); throw error});
+          assets.set(type, pending);
+        }
+        return assets.get(type);
+      }
+
+      async function loadImage(src) {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        return img;
+      }
+
+      async function showPoster() {
+        const ticket = ++generation;
+        const festive = design === "festive";
+        designs.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.style === design)));
+        preview.hidden = save.hidden = retry.hidden = true;
+        save.removeAttribute("href");
+        preview.removeAttribute("src");
+        info.textContent = "正在生成海报…";
+        try {
+          const [invite, bg] = await Promise.all([
+            requestAsset("annual:invite"),
+            festive ? requestAsset("annual:festive") : null
+          ]);
+          if (ticket !== generation) return;
+          const svg = waveMain.querySelector('svg').cloneNode(true);
+          svg.setAttribute("width", "128");
+          svg.setAttribute("height", "128");
+          if (theme.isMono || activeModelKey === "star") {
+            svg.style.color = festive ? "#1d1210" : "white";
+            svg.setAttribute("fill", "currentColor");
+          }
+          const asSvg = xml => loadImage("data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml));
+          const bgUrl = bg && URL.createObjectURL(bg.image);
+          try {
+            const [qr, model, background] = await Promise.all([
+              asSvg(invite.qr),
+              asSvg(new XMLSerializer().serializeToString(svg)).catch(() => null),
+              bgUrl ? loadImage(bgUrl) : null
+            ]);
+            if (ticket !== generation) return;
+            const url = drawPoster(festive, invite.nickname, invite.code, qr, model, background);
+            if (!url.startsWith('data:image/png')) throw new Error('No PNG');
+            preview.src = save.href = url;
+            save.download = "Castorice-2026-" + design + ".png";
+            info.textContent = "";
+            preview.hidden = save.hidden = false;
+          } finally {
+            if (bgUrl) URL.revokeObjectURL(bgUrl);
+          }
+        } catch {
+          if (ticket !== generation) return;
+          assets.clear();
+          info.textContent = "海报生成失败，请重试";
+          retry.hidden = false;
+        }
+      }
+      designs.forEach(b => b.onclick = () => {
+        if (design === b.dataset.style) return;
+        design = b.dataset.style;
+        showPoster();
+      });
+      retry.onclick = showPoster;
+      document.getElementById("back-to-gift").onclick = () => posterDialog.close();
+      posterDialog.onclose = () => {
+        generation++;
+        save.removeAttribute("href");
+        preview.removeAttribute("src");
+      };
+
+      function drawPoster(festive, displayNick, codeStr, qrImage, modelImage, background) {
+        const canvas = document.createElement("canvas");
+        const W = canvas.width = 1080;
+        const H = canvas.height = 1440;
+        const ctx = canvas.getContext("2d");
+        const POSTER_DATA = {
+          ...REPORT_DATA,
+          brandName: "Castorice API",
+          domain: "https://castorice.shop",
+          sealText: "丙午岁末",
+          latestTime: REPORT_DATA.latestTimeBefore8am || "早睡",
+          spaceTagline: "扫码注册，开启你的星轨",
+          festiveQuote: "新岁暴富，继续在平行世界相见"
+        };
+        const FONT_SERIF = '"Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", Georgia, serif';
+        const FONT_SANS = '"Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+        const FONT_MONO = 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace';
+        function buildFeatheredFestiveCanvas(img) {
+          const imgW = img.naturalWidth || img.width;
+          const imgH = img.naturalHeight || img.height;
+          if (!imgW || !imgH) return null;
+
+          const scale = H / imgH;
+          const drawW = Math.round(imgW * scale);
+          const drawH = H;
+
+          const off = document.createElement("canvas");
+          off.width = drawW;
+          off.height = drawH;
+          const octx = off.getContext("2d");
+
+          octx.drawImage(img, 0, 0, drawW, drawH);
+
+          const feather = Math.min(34, Math.floor(drawW * 0.06));
+          octx.globalCompositeOperation = "destination-in";
+
+          const maskGrad = octx.createLinearGradient(0, 0, drawW, 0);
+          const fStop = feather / drawW;
+          maskGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
+          maskGrad.addColorStop(fStop, "rgba(0, 0, 0, 1)");
+          maskGrad.addColorStop(1 - fStop, "rgba(0, 0, 0, 1)");
+          maskGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+          octx.fillStyle = maskGrad;
+          octx.fillRect(0, 0, drawW, drawH);
+          octx.globalCompositeOperation = "source-over";
+
+          return off;
+        }
+
+        function roundRectPath(c, x, y, w, h, r) {
+          c.beginPath();
+          c.moveTo(x + r, y);
+          c.lineTo(x + w - r, y);
+          c.quadraticCurveTo(x + w, y, x + w, y + r);
+          c.lineTo(x + w, y + h - r);
+          c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+          c.lineTo(x + r, y + h);
+          c.quadraticCurveTo(x, y + h, x, y + h - r);
+          c.lineTo(x, y + r);
+          c.quadraticCurveTo(x, y, x + r, y);
+          c.closePath();
+        }
+
+        function drawCrossStarAndMeteor(c, x, y, scale, tailLen) {
+          c.save();
+          const dx = -0.66;
+          const dy = -0.75;
+          const len = tailLen * scale;
+
+          const g1 = c.createLinearGradient(x, y, x + dx * len * 1.16, y + dy * len * 1.16);
+          g1.addColorStop(0, "rgba(219, 232, 255, 0.24)");
+          g1.addColorStop(0.5, "rgba(219, 232, 255, 0.08)");
+          g1.addColorStop(1, "rgba(219, 232, 255, 0)");
+          c.strokeStyle = g1;
+          c.lineWidth = 20 * scale;
+          c.lineCap = "round";
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x + dx * len * 1.16, y + dy * len * 1.16);
+          c.stroke();
+
+          const g2 = c.createLinearGradient(x, y, x + dx * len * 0.94, y + dy * len * 0.94);
+          g2.addColorStop(0, "rgba(240, 246, 255, 0.56)");
+          g2.addColorStop(0.55, "rgba(240, 246, 255, 0.16)");
+          g2.addColorStop(1, "rgba(240, 246, 255, 0)");
+          c.strokeStyle = g2;
+          c.lineWidth = 8.5 * scale;
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x + dx * len * 0.94, y + dy * len * 0.94);
+          c.stroke();
+
+          const g3 = c.createLinearGradient(x, y, x + dx * len * 0.68, y + dy * len * 0.68);
+          g3.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+          g3.addColorStop(1, "rgba(255, 255, 255, 0)");
+          c.strokeStyle = g3;
+          c.lineWidth = 3.2 * scale;
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x + dx * len * 0.68, y + dy * len * 0.68);
+          c.stroke();
+
+          const spRand = createRng(772026);
+          for (let i = 0; i < 12; i++) {
+            const dist = (0.14 + spRand() * 0.92) * len;
+            const spread = (spRand() - 0.5) * 26 * scale;
+            const sx = x + dx * dist - dy * spread;
+            const sy = y + dy * dist + dx * spread;
+            const sr = (1.1 + spRand() * 1.5) * scale;
+            const sa = (1 - dist / (len * 1.15)) * 0.62;
+            c.fillStyle = `rgba(255, 255, 255, ${sa.toFixed(3)})`;
+            c.beginPath();
+            c.arc(sx, sy, sr, 0, Math.PI * 2);
+            c.fill();
+          }
+
+          c.translate(x, y);
+          const halo = c.createRadialGradient(0, 0, 0, 0, 0, 32 * scale);
+          halo.addColorStop(0, "rgba(255, 255, 255, 0.92)");
+          halo.addColorStop(0.35, "rgba(240, 246, 255, 0.34)");
+          halo.addColorStop(1, "rgba(219, 232, 255, 0)");
+          c.fillStyle = halo;
+          c.beginPath();
+          c.arc(0, 0, 32 * scale, 0, Math.PI * 2);
+          c.fill();
+
+          const hLen = 44 * scale;
+          const vLen = 52 * scale;
+
+          const hGrad = c.createLinearGradient(-hLen, 0, hLen, 0);
+          hGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+          hGrad.addColorStop(0.5, "rgba(255, 255, 255, 1)");
+          hGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+          c.fillStyle = hGrad;
+          c.beginPath();
+          c.moveTo(-hLen, 0);
+          c.quadraticCurveTo(0, -3 * scale, hLen, 0);
+          c.quadraticCurveTo(0, 3 * scale, -hLen, 0);
+          c.fill();
+
+          const vGrad = c.createLinearGradient(0, -vLen, 0, vLen);
+          vGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+          vGrad.addColorStop(0.5, "rgba(255, 255, 255, 1)");
+          vGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+          c.fillStyle = vGrad;
+          c.beginPath();
+          c.moveTo(0, -vLen);
+          c.quadraticCurveTo(3 * scale, 0, 0, vLen);
+          c.quadraticCurveTo(-3 * scale, 0, 0, -vLen);
+          c.fill();
+
+          c.fillStyle = "#ffffff";
+          c.beginPath();
+          c.arc(0, 0, 4.2 * scale, 0, Math.PI * 2);
+          c.fill();
+
+          c.restore();
+        }
+
+        function drawMiniGiftBox(c, x, y, size, seamColor) {
+          c.save();
+          c.translate(x, y);
+          const s = size / 36;
+          c.scale(s, s);
+
+          const bodyGrad = c.createLinearGradient(5, 14, 31, 32);
+          bodyGrad.addColorStop(0, "#8c1d1b");
+          bodyGrad.addColorStop(1, "#4b0d0f");
+          roundRectPath(c, 5.5, 14.5, 25, 17, 2.8);
+          c.fillStyle = bodyGrad;
+          c.fill();
+          c.strokeStyle = "rgba(243, 215, 160, 0.44)";
+          c.lineWidth = 0.9;
+          c.stroke();
+
+          c.fillStyle = seamColor || "#3186FF";
+          c.globalAlpha = 0.72;
+          c.fillRect(7, 13.8, 22, 1.4);
+          c.globalAlpha = 1;
+
+          const lidGrad = c.createLinearGradient(3.5, 9, 32.5, 14);
+          lidGrad.addColorStop(0, "#9e2421");
+          lidGrad.addColorStop(1, "#5c1113");
+          roundRectPath(c, 3.5, 9, 29, 5.6, 2);
+          c.fillStyle = lidGrad;
+          c.fill();
+          c.strokeStyle = "rgba(243, 215, 160, 0.48)";
+          c.lineWidth = 0.9;
+          c.stroke();
+
+          c.fillStyle = "#f3d7a0";
+          c.fillRect(16.2, 9, 3.6, 22.5);
+
+          c.strokeStyle = "#f3d7a0";
+          c.lineWidth = 1.5;
+          c.beginPath();
+          c.moveTo(18, 9);
+          c.bezierCurveTo(14, 3.8, 9.6, 4.8, 11.2, 8);
+          c.bezierCurveTo(12.2, 9.6, 15.5, 9, 18, 9);
+          c.moveTo(18, 9);
+          c.bezierCurveTo(22, 3.8, 26.4, 4.8, 24.8, 8);
+          c.bezierCurveTo(23.8, 9.6, 20.5, 9, 18, 9);
+          c.stroke();
+
+          c.restore();
+        }
+
+        function drawFloatingText(text, x, y, opts) {
+          const {
+            font,
+            fill = "#1d1210",
+            align = "left",
+            baseline = "alphabetic",
+            maxWidth = W,
+            strokeWidth = 7,
+            softShadow = true
+          } = opts;
+
+          ctx.save();
+          ctx.font = font;
+          ctx.textAlign = align;
+          ctx.textBaseline = baseline;
+          ctx.lineJoin = "round";
+          ctx.miterLimit = 2;
+
+          if (strokeWidth > 0) {
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.94)";
+            ctx.lineWidth = strokeWidth;
+            ctx.strokeText(text, x, y, maxWidth);
+          }
+
+          if (softShadow) {
+            ctx.shadowColor = "rgba(255, 255, 255, 0.85)";
+            ctx.shadowBlur = 10;
+          }
+
+          ctx.fillStyle = fill;
+          ctx.fillText(text, x, y, maxWidth);
+          ctx.restore();
+        }
+
+        function drawCinnabarSeal(x, y, w, h, text) {
+          ctx.save();
+          ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+          roundRectPath(ctx, x - 3, y - 3, w + 6, h + 6, 7);
+          ctx.fill();
+
+          const grad = ctx.createLinearGradient(x, y, x, y + h);
+          grad.addColorStop(0, "#d9342b");
+          grad.addColorStop(1, "#b01f19");
+          ctx.fillStyle = grad;
+          roundRectPath(ctx, x, y, w, h, 4.5);
+          ctx.fill();
+
+          ctx.strokeStyle = "rgba(255, 232, 196, 0.72)";
+          ctx.lineWidth = 1.2;
+          roundRectPath(ctx, x + 2, y + 2, w - 4, h - 4, 3);
+          ctx.stroke();
+
+          const chars = Array.from(text);
+          ctx.fillStyle = "#fff9ef";
+          ctx.font = `700 ${Math.round(w * 0.56)}px ${FONT_SERIF}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          const step = h / (chars.length + 0.3);
+          chars.forEach((ch, idx) => {
+            ctx.fillText(ch, x + w * 0.5, y + step * (idx + 0.65));
+          });
+          ctx.restore();
+        }
+
+        function drawSpaceTicketPoster() {
+          const colors = {
+            gemini: ["49,134,255","0,185,92"], claude: ["217,119,87","239,169,139"],
+            openai: ["52,211,153","226,238,255"], deepseek: ["77,107,254","56,189,248"],
+            star: ["197,210,255","237,242,255"]
+          }[activeModelKey];
+          const padX = 76;
+
+          ctx.fillStyle = "#05070c";
+          ctx.fillRect(0, 0, W, H);
+
+          const neb1 = ctx.createRadialGradient(W * 0.80, H * 0.18, 0, W * 0.80, H * 0.18, W * 0.66);
+          neb1.addColorStop(0, `rgba(${colors[0]}, 0.11)`);
+          neb1.addColorStop(0.5, `rgba(${colors[0]}, 0.03)`);
+          neb1.addColorStop(1, "rgba(5, 7, 12, 0)");
+          ctx.fillStyle = neb1;
+          ctx.fillRect(0, 0, W, H);
+
+          const neb2 = ctx.createRadialGradient(W * 0.16, H * 0.78, 0, W * 0.16, H * 0.78, W * 0.54);
+          neb2.addColorStop(0, `rgba(${colors[1]}, 0.055)`);
+          neb2.addColorStop(1, "rgba(5, 7, 12, 0)");
+          ctx.fillStyle = neb2;
+          ctx.fillRect(0, 0, W, H);
+
+          const rand = createRng(20260304);
+          for (let i = 0; i < 140; i++) {
+            const sx = rand() * W;
+            const sy = rand() * H;
+            const sr = 0.8 + Math.pow(rand(), 2.0) * 2.0;
+            const sa = 0.14 + rand() * 0.60;
+            ctx.fillStyle = rand() > 0.55
+              ? `rgba(219, 232, 255, ${sa.toFixed(3)})`
+              : `rgba(255, 255, 255, ${sa.toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          roundRectPath(ctx, 34, 34, W - 68, H - 68, 28);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.textBaseline = "middle";
+          ctx.textAlign = "left";
+          ctx.fillStyle = "rgba(226, 234, 248, 0.78)";
+          ctx.font = `600 22px ${FONT_MONO}`;
+          ctx.fillText(`CASTORICE API · ${POSTER_DATA.year} ANNUAL RECAP`, padX, 94);
+
+          drawCrossStarAndMeteor(ctx, 886, 246, 0.96, 155);
+
+          ctx.textAlign = "left";
+          ctx.textBaseline = "alphabetic";
+
+          ctx.save();
+          ctx.fillStyle = "#ffffff";
+          ctx.shadowColor = "rgba(210, 230, 255, 0.26)";
+          ctx.shadowBlur = 28;
+          ctx.font = `650 82px ${FONT_SANS}`;
+          ctx.fillText("年度回响", padX - 2, 224);
+          ctx.restore();
+
+          ctx.fillStyle = "rgba(226, 234, 248, 0.68)";
+          ctx.font = `400 28px ${FONT_SANS}`;
+          ctx.fillText(`${displayNick} 的平行宇宙轨迹`, padX, 278, 695);
+
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.13)";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(padX, 336);
+          ctx.lineTo(W - padX, 336);
+          ctx.stroke();
+
+          const midX = W / 2;
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.10)";
+          ctx.beginPath();
+          ctx.moveTo(midX, 366);
+          ctx.lineTo(midX, 748);
+          ctx.moveTo(padX, 558);
+          ctx.lineTo(W - padX, 558);
+          ctx.stroke();
+
+          const cells = [
+            { x: padX, y: 408, label: "使用天数", val: `${POSTER_DATA.daysUsed} 天`, sub: "推开屏幕坠入星海" },
+            { x: midX + 42, y: 408, label: `峰值日 · ${POSTER_DATA.peakDate}`, val: POSTER_DATA.peakTokens, sub: !POSTER_DATA.peakBooks ? "Tokens" : `Tokens · 约 ${POSTER_DATA.peakBooks} 本小说` },
+            { x: padX, y: 612, label: "最晚守夜", val: POSTER_DATA.latestTime, sub: "凌晨至早 08:00 前" },
+            { x: midX + 42, y: 612, label: "最长连续深聊", val: POSTER_DATA.longestStreakText, sub: "间隔 10 分钟内连续" }
+          ];
+
+          cells.forEach((cell) => {
+            ctx.fillStyle = "rgba(206, 220, 245, 0.48)";
+            ctx.font = `400 23px ${FONT_SANS}`;
+            ctx.fillText(cell.label, cell.x, cell.y);
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = `650 54px ${FONT_SANS}`;
+            ctx.fillText(cell.val, cell.x, cell.y + 68, 410);
+
+            ctx.fillStyle = "rgba(226, 234, 248, 0.56)";
+            ctx.font = `400 22px ${FONT_SANS}`;
+            ctx.fillText(cell.sub, cell.x, cell.y + 112);
+          });
+
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.13)";
+          ctx.beginPath();
+          ctx.moveTo(padX, 778);
+          ctx.lineTo(W - padX, 778);
+          ctx.stroke();
+
+          const modelRowY = 824;
+          const modelIcon = modelImage;
+          if (modelIcon) {
+            ctx.drawImage(modelIcon, padX, modelRowY + 4, 56, 56);
+          }
+
+          ctx.fillStyle = "rgba(206, 220, 245, 0.48)";
+          ctx.font = `400 22px ${FONT_SANS}`;
+          ctx.fillText("年度最喜爱模型", padX + 76, modelRowY + 22);
+
+          ctx.fillStyle = "#ffffff";
+          ctx.font = `600 38px ${FONT_SANS}`;
+          ctx.fillText(activeModelName, padX + 76, modelRowY + 62, 830);
+
+          const giftRowY = 934;
+          drawMiniGiftBox(ctx, padX + 4, giftRowY, 44, theme.seamColors[0]);
+
+          ctx.fillStyle = "rgba(206, 220, 245, 0.54)";
+          ctx.font = `400 23px ${FONT_SANS}`;
+          ctx.fillText("年度回馈额度", padX + 66, giftRowY + 18);
+
+          ctx.fillStyle = "#f3d7a0";
+          ctx.font = `650 40px ${FONT_MONO}`;
+          ctx.fillText(`¥ ${POSTER_DATA.amount}`, padX + 66, giftRowY + 58);
+
+          ctx.textAlign = "right";
+          ctx.fillStyle = "rgba(206, 220, 245, 0.78)";
+          ctx.font = `400 22px ${FONT_SANS}`;
+          ctx.fillText(`年度消耗 ¥ ${POSTER_DATA.totalSpent}`, W - padX, giftRowY + 52, 510);
+          ctx.textAlign = "left";
+
+          // Ticket stub tear line
+          const tearY = 1076;
+          ctx.save();
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([8, 10]);
+          ctx.beginPath();
+          ctx.moveTo(66, tearY);
+          ctx.lineTo(W - 66, tearY);
+          ctx.stroke();
+          ctx.restore();
+
+          const notchR = 24;
+          ctx.fillStyle = "#0e1017";
+          ctx.beginPath();
+          ctx.arc(34, tearY, notchR, -Math.PI / 2, Math.PI / 2);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(W - 34, tearY, notchR, Math.PI / 2, (Math.PI * 3) / 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Stub Left
+          ctx.textAlign = "left";
+          ctx.textBaseline = "alphabetic";
+          ctx.fillStyle = "#ffffff";
+          ctx.font = `600 30px ${FONT_SANS}`;
+          ctx.fillText(POSTER_DATA.brandName, padX, 1160);
+
+          ctx.fillStyle = "rgba(226, 234, 248, 0.64)";
+          ctx.font = `400 22px ${FONT_SANS}`;
+          ctx.fillText(POSTER_DATA.spaceTagline, padX, 1200);
+
+          const badgeX = padX;
+          const badgeY = 1236;
+          const badgeW = 356;
+          const badgeH = 92;
+          roundRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 16);
+          ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.fillStyle = "rgba(206, 220, 245, 0.52)";
+          ctx.font = `500 18px ${FONT_MONO}`;
+          ctx.fillText("INVITE CODE", badgeX + 24, badgeY + 34);
+
+          ctx.fillStyle = "#ffffff";
+          ctx.font = `700 42px ${FONT_MONO}`;
+          const spacedCode = codeStr.split("").join(" ");
+          ctx.fillText(spacedCode, badgeX + 24, badgeY + 78, 310);
+
+          ctx.fillStyle = "rgba(226, 234, 248, 0.78)";
+          ctx.font = `500 24px ${FONT_MONO}`;
+          ctx.fillText(POSTER_DATA.domain, padX, 1378);
+
+          // Stub Right: QR
+          ctx.drawImage(qrImage, W - padX - 210, 1142, 210, 210);
+        }
+        function drawFestiveBannerPoster() {
+
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, W, H);
+
+          if (festiveFeatheredCanvas) {
+            const drawX = Math.round((W - festiveFeatheredCanvas.width) * 0.5);
+            ctx.drawImage(festiveFeatheredCanvas, drawX, 0);
+          }
+
+          // Top banner
+          drawFloatingText(`CASTORICE API · ${POSTER_DATA.year}`, 52, 74, {
+            font: `600 22px ${FONT_MONO}`,
+            fill: "#6b5850",
+            align: "left",
+            strokeWidth: 7
+          });
+
+          const titleText = "年度回响";
+          ctx.save();
+          ctx.font = `700 76px ${FONT_SERIF}`;
+          const titleW = ctx.measureText(titleText).width;
+          ctx.restore();
+
+          const sealW = 34;
+          const sealH = 88;
+          const gap = 14;
+          const groupLeft = W * 0.5 - (titleW + gap + sealW) * 0.5;
+
+          drawFloatingText(titleText, groupLeft, 178, {
+            font: `700 76px ${FONT_SERIF}`,
+            fill: "#1d1210",
+            align: "left",
+            strokeWidth: 11
+          });
+          drawCinnabarSeal(groupLeft + titleW + gap, 104, sealW, sealH, POSTER_DATA.sealText);
+
+          const rewardLine = `年度回馈 ¥ ${POSTER_DATA.amount}  ·  年度消耗 ¥ ${POSTER_DATA.totalSpent}`;
+          drawFloatingText(rewardLine, W * 0.5, 240, { maxWidth:970,
+            font: `700 32px ${FONT_SERIF}`,
+            fill: "#c2271f",
+            align: "center",
+            strokeWidth: 9
+          });
+
+          // Lower 4-col metrics
+          const barY = 1148;
+          const margin = 48;
+          const colW = (W - margin * 2) / 4;
+
+          const cols = [
+            { label: "使用天数", val: `${POSTER_DATA.daysUsed} 天`, color: "#c2271f" },
+            { label: "单日峰值 Tokens", val: POSTER_DATA.peakTokens, color: "#1d1210" },
+            { label: "最晚守夜", val: POSTER_DATA.latestTime, color: "#1d1210" }
+          ];
+
+          cols.forEach((col, i) => {
+            const cx = margin + colW * (i + 0.5);
+            drawFloatingText(col.label, cx, barY, {
+              font: `600 22px ${FONT_SANS}`,
+              fill: "#6b5850",
+              align: "center",
+              strokeWidth: 7
+            });
+            drawFloatingText(col.val, cx, barY + 56, { maxWidth:224,
+              font: `700 42px ${FONT_SERIF}`,
+              fill: col.color,
+              align: "center",
+              strokeWidth: 10
+            });
+          });
+
+          const cx4 = margin + colW * 3.5;
+          drawFloatingText("最爱模型", cx4, barY, {
+            font: `600 22px ${FONT_SANS}`,
+            fill: "#6b5850",
+            align: "center",
+            strokeWidth: 7
+          });
+
+          const shortModelLabel = activeModelKey === "star" ? activeModelName : theme.label;
+          ctx.save();
+          ctx.font = `700 34px ${FONT_SANS}`;
+          const mTextW = Math.min(185, ctx.measureText(shortModelLabel).width);
+          ctx.restore();
+
+          const mIconSize = 34;
+          const mGroupW = mIconSize + 8 + mTextW;
+          const mStartX = cx4 - mGroupW * 0.5;
+
+          const modelImg = modelImage;
+          if (modelImg) {
+            ctx.save();
+            ctx.shadowColor = "rgba(255, 255, 255, 0.96)";
+            ctx.shadowBlur = 10;
+            ctx.drawImage(modelImg, mStartX, barY + 26, mIconSize, mIconSize);
+            ctx.restore();
+          }
+          drawFloatingText(shortModelLabel, mStartX + mIconSize + 8, barY + 54, { maxWidth:185,
+            font: `700 34px ${FONT_SANS}`,
+            fill: "#1d1210",
+            align: "left",
+            strokeWidth: 8
+          });
+
+          // Bottom banner
+          const qrSize = 190;
+          const qrX = W - 46 - qrSize;
+          const qrY = 1230;
+
+          drawFloatingText(`@ ${displayNick}`, 52, 1326, { maxWidth:390,
+            font: `700 28px ${FONT_SANS}`,
+            fill: "#1d1210",
+            align: "left",
+            strokeWidth: 8
+          });
+          drawFloatingText(POSTER_DATA.festiveQuote, 52, 1372, {
+            font: `600 20px ${FONT_SANS}`,
+            fill: "#6b5850",
+            align: "left",
+            strokeWidth: 7
+          });
+
+          const codeAnchorX = qrX - 30;
+          drawFloatingText("专属邀请码", codeAnchorX, 1308, {
+            font: `600 20px ${FONT_SANS}`,
+            fill: "#6b5850",
+            align: "right",
+            strokeWidth: 7
+          });
+          drawFloatingText(codeStr.split("").join(" "), codeAnchorX, 1356, { maxWidth:330,
+            font: `700 46px ${FONT_MONO}`,
+            fill: "#c2271f",
+            align: "right",
+            strokeWidth: 10
+          });
+          drawFloatingText(POSTER_DATA.domain, codeAnchorX, 1394, {
+            font: `600 22px ${FONT_MONO}`,
+            fill: "#3a2622",
+            align: "right",
+            strokeWidth: 7
+          });
+
+          ctx.drawImage(qrImage, qrX, qrY, qrSize, qrSize);
+        }
+        const festiveFeatheredCanvas = background && buildFeatheredFestiveCanvas(background);
+        if (festive) drawFestiveBannerPoster();
+        else drawSpaceTicketPoster();
+        return canvas.toDataURL("image/png");
+      }
+
       let giftStardust = [];
       function spawnGiftStardust(originX, originY, count, spreadX) {
         const n = count || 52;
@@ -1192,7 +1959,7 @@
               if (finishedCount === digitReels.length) {
                 rollerEl.classList.add("settled");
                 const receive=document.getElementById("receive");
-                if (receive) { receive.hidden=false; refreshClaim(); }
+                if (receive) { receive.hidden=false; document.getElementById("share-poster").hidden=false; refreshClaim(); }
                 if (subEl) subEl.classList.add("visible");
                 const rect = rollerEl.getBoundingClientRect();
                 spawnGiftStardust(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5, 34, rect.width * 0.7);
@@ -1509,6 +2276,7 @@
 
             <div id="gift-caption" class="gift-caption">轻触礼盒，拆开年度额度奖励</div>
             <button hidden type="button" id="receive">接收礼包</button>
+            <button hidden type="button" id="share-poster">保存分享海报</button>
           `;
           stageMount.appendChild(view);
 
@@ -1527,6 +2295,12 @@
 
 
           const receive = view.querySelector('#receive');
+          const share = view.querySelector('#share-poster');
+          share.onclick = e => {
+            e.stopPropagation();
+            posterDialog.showModal();
+            showPoster();
+          };
           receive.onclick = e => {
             e.stopPropagation();
             if (busy || REPORT_DATA.claimed || !opened) return;
