@@ -48,7 +48,7 @@ func ShouldRun() bool {
 func Interval() time.Duration { return 15 * time.Second }
 
 func campaign(db *gorm.DB) (Campaign, error) {
-	c := Campaign{Year: year, Unit: strconv.FormatFloat(common.QuotaPerUnit, 'f', -1, 64), Rate: strconv.FormatFloat(billing.USDExchangeRate, 'f', -1, 64)}
+	c := Campaign{Year: year, Unit: strconv.FormatFloat(common.QuotaPerUnit, 'f', -1, 64), Rate: parityRate}
 	if err := db.Where("year = ?", year).FirstOrCreate(&c).Error; err != nil {
 		return c, err
 	}

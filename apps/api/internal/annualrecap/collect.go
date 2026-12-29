@@ -116,7 +116,7 @@ func (a *account) snapshot(uid int, r rates, prior int) (Snapshot, error) {
 	for _, e := range a.events {
 		s.add(e.at, e.quota, e.tokens, e.model, e.call)
 	}
-	return s.build(uid, r, a.topup.Mul(r.rate).Shift(-2).StringFixed(2), prior)
+	return s.build(uid, r, a.topup.StringFixed(2), prior)
 }
 
 func logs(ctx context.Context, from, to int64) *gorm.DB {

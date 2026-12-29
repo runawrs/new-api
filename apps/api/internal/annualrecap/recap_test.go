@@ -146,7 +146,7 @@ func TestFenThresholds(t *testing.T) {
 		assert.Equal(t, tc[1], lo)
 		assert.Equal(t, tc[2], hi)
 	}
-	r, err := (Campaign{Unit: "500000", Rate: "7.3"}).rates()
+	r, err := (Campaign{Unit: "500000", Rate: "1"}).rates()
 	require.NoError(t, err)
 	for _, fen := range []int{10, 20, 50, 120, 300, 500} {
 		q, err := r.quota(fen)
@@ -155,6 +155,65 @@ func TestFenThresholds(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(fen), f)
 	}
+}
+
+func TestRecapUsesWalletUnitsAtParity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		unit int
+	}{
+		{"50k", 50_000},
+		{"500k", 500_000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := fixture(t)
+			common.QuotaPerUnit, billing.USDExchangeRate = float64(tc.unit), 7.3
+			require.NoError(t, db.Create(&billing.TopUp{UserId: 7, Amount: 50, TradeNo: "parity", Status: common.TopUpStatusSuccess, CompleteTime: start + 10}).Error)
+			require.NoError(t, db.Create(&[]usage.Log{
+				{UserId: 7, Type: 2, CreatedAt: start + 1, Quota: 30 * tc.unit},
+				{UserId: 8, Type: 2, CreatedAt: start + 1, Quota: 97 * tc.unit / 100},
+				{UserId: 9, Type: 2, CreatedAt: start + 1, Quota: tc.unit},
+			}).Error)
+			require.NoError(t, prepare(t.Context(), at(launch)))
+			c, err := campaign(db)
+			require.NoError(t, err)
+			require.Equal(t, "1", c.Rate)
+			r, err := c.rates()
+			require.NoError(t, err)
+			q, err := r.quota(388)
+			require.NoError(t, err)
+			assert.Equal(t, 388*tc.unit/100, q)
+
+			_, err = ready(db, 8, launch)
+			require.ErrorIs(t, err, unavailable)
+			low, err := ready(db, 9, launch)
+			require.NoError(t, err)
+			assert.EqualValues(t, 100, low.Spend)
+			assert.LessOrEqual(t, low.Reward, 20)
+
+			billing.USDExchangeRate = 6.8
+			row, err := ready(db, 7, launch)
+			require.NoError(t, err)
+			assert.EqualValues(t, 3000, row.Spend)
+			assert.Contains(t, row.Payload, `"totalSpent":"30.00"`)
+			assert.Contains(t, row.Payload, `"peakDaySpent":"30.00"`)
+			assert.Contains(t, row.Payload, `"totalRecharged":"50.00"`)
+			assert.GreaterOrEqual(t, row.Reward, 300)
+			for range 2 {
+				receipt, err := claim(t.Context(), 7, launch)
+				require.NoError(t, err)
+				assert.Equal(t, row.Reward*tc.unit/100, receipt.Credit)
+			}
+			var u identity.User
+			require.NoError(t, db.First(&u, 7).Error)
+			assert.Equal(t, 120+row.Reward*tc.unit/100, u.Quota)
+		})
+	}
+}
+
+func TestRejectIncompatibleCampaignRate(t *testing.T) {
+	_, err := (Campaign{Unit: "500000", Rate: "7.3"}).rates()
+	require.Error(t, err)
 }
 
 func TestCutoffNetUsageAndReport(t *testing.T) {
