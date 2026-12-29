@@ -102,47 +102,6 @@
       cursor: pointer;
     }
 
-    /* ROW 1: Top Safe Band (Meteor / Cross-Star + Subtle Top-Right Controls) */
-    #top-safe-band {
-      grid-row: 1;
-      display: flex;
-      align-items: flex-start;
-      justify-content: flex-end;
-      gap: 10px;
-      padding: clamp(18px, 3vh, 28px) clamp(20px, 4vw, 36px);
-      pointer-events: none;
-    }
-
-    .top-pill-btn {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      color: var(--ink-secondary);
-      font-family: var(--font-sans);
-      font-size: 12px;
-      letter-spacing: 0.12em;
-      padding: 8px 16px;
-      border-radius: 999px;
-      cursor: pointer;
-      opacity: 0;
-      pointer-events: none;
-      transform: translateY(-4px);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      transition: opacity 0.4s ease, transform 0.4s ease, background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
-    }
-
-    .top-pill-btn.visible {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translateY(0);
-    }
-
-    .top-pill-btn:hover {
-      background: rgba(255, 255, 255, 0.1);
-      border-color: rgba(255, 255, 255, 0.28);
-      color: #ffffff;
-    }
-
     /* ROW 2: Middle Stage (Strict Single-View Mount) */
     #stage-mount {
       grid-row: 2;
@@ -487,25 +446,19 @@
     }
 
     /* Standalone Festive Lacquer-Red & Champagne-Gold Gift Box */
-    .gift-btn {
+    .gift-art {
       position: relative;
       background: transparent;
       border: none;
       padding: 10px;
-      cursor: pointer;
-      outline: none;
       display: flex;
       align-items: center;
       justify-content: center;
       animation: giftElasticPop 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
-    .gift-btn.floating .gift-svg {
+    .gift-art.floating .gift-svg {
       animation: giftFloat 3.6s ease-in-out infinite;
-    }
-
-    .gift-btn:active .gift-svg {
-      transform: scale(0.96);
     }
 
     .gift-svg {
@@ -526,16 +479,16 @@
       transition: opacity 0.6s ease;
     }
 
-    .gift-btn.opened {
+    .gift-art.opened {
       cursor: default;
       animation: none;
     }
 
-    .gift-btn.opened .gift-lid {
+    .gift-art.opened .gift-lid {
       transform: translateY(-28px) rotate(-9deg);
     }
 
-    .gift-btn.opened .gift-seam-glow {
+    .gift-art.opened .gift-seam-glow {
       opacity: 0.96;
     }
 
@@ -631,31 +584,50 @@
     button:focus-visible{outline:2px solid white;outline-offset:3px}
     .slide-hero{overflow-wrap:anywhere;max-width:100%;max-height:32vh;overflow:auto}
     .finale-view{max-height:100%;overflow:auto}
-    @media(max-height:650px){.gift-svg{max-height:19vh}.finale-view{gap:8px}.gift-btn{padding:0}}
-    @media(prefers-reduced-motion:reduce){.gift-btn,.pop-char{animation-duration:1ms!important}}
-    #share-poster, #posters button, #save-poster {
+    @media(max-height:650px){.gift-svg{max-height:19vh}.finale-view{gap:8px}.gift-art{padding:0}}
+    @media(prefers-reduced-motion:reduce){.gift-art,.pop-char{animation-duration:1ms!important}}
+    #ui-grid.finale {grid-template-rows: minmax(0,1fr)}
+    #ui-grid.finale #stage-mount {grid-row:1;padding-block:16px}
+    #ui-grid.finale footer {display:none}
+    .finale-view {justify-content:safe center;gap:14px}
+    .finale-view > * {flex-shrink:0}
+    #share-poster, #exit-btn, #posters button, #save-poster {
       cursor:pointer;font:500 14px var(--font-sans);color:var(--ink-primary);
-      letter-spacing:.08em;border-radius:999px;padding:10px 22px;
+      letter-spacing:.08em;border-radius:999px;padding:12px 24px;
       border:1px solid var(--hairline);background:#ffffff09;text-decoration:none
     }
-    #share-poster {color:#f3d7a0;border-color:#f3d7a044}
+    #exit-btn {color:var(--ink-secondary);background:transparent;border:0;padding:11px 30px}
+    #share-poster, #save-poster {background:#f5f6fb;color:#101521;box-shadow:0 4px 28px #ccd8ff32}
     #posters {
       margin:auto;width:100%;max-width:100%;height:100%;max-height:100%;
       background:radial-gradient(ellipse at top,#121a2b,#05070c 70%);color:var(--ink-primary);border:none;
-      padding:max(env(safe-area-inset-top),14px) 14px max(env(safe-area-inset-bottom),14px)
+      padding:max(env(safe-area-inset-top),14px) 0 max(env(safe-area-inset-bottom),14px)
     }
-    #posters[open] {display:flex;flex-direction:column;align-items:center;gap:12px;overflow:auto}
+    #posters[open] {display:flex;flex-direction:column;align-items:center;gap:16px;overflow:auto}
     #posters::backdrop {background:var(--bg-void)}
-    .poster-options,.poster-actions {display:flex;gap:8px;align-items:center;justify-content:center;flex-shrink:0}
-    .poster-options {margin-top:auto;border:1px solid var(--hairline);border-radius:32px;padding:4px}
-    #posters .poster-options button {border:0;background:none;padding:9px 20px}
-    #posters button[aria-pressed=true], #save-poster {background:#f5f6fb;color:#101521}
-    #posters figure {position:relative;width:min(100%,max(202px,calc((100dvh - 202px)*.75)),540px);aspect-ratio:3/4;flex:none;
-      border-radius:12px;box-shadow:0 12px 48px #0007;outline:1px solid var(--hairline);overflow:hidden}
-    #poster-image {width:100%;height:100%;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
-    #poster-info {position:absolute;top:46%;left:0;right:0;text-align:center;font-size:14px}
-    #posters small {color:var(--ink-secondary);font-size:12px;text-align:center}
-    .poster-actions {margin-bottom:auto}
+    #poster-track {
+      --card:min(76vw, max(195px,calc((100vh - 178px)*.75)), 540px);
+      --card:min(76vw, max(195px,calc((100dvh - 178px)*.75)), 540px);
+      width:min(100%,calc(var(--card)*1.45));margin-top:auto;
+      display:flex;gap:clamp(14px,4vw,28px);flex:none;
+      overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;
+      scrollbar-width:none;padding-block:2px
+    }
+    #poster-track::-webkit-scrollbar {display:none}
+    #poster-track figure {
+      position:relative;flex:none;width:var(--card);aspect-ratio:3/4;scroll-snap-align:center;
+      border-radius:14px;overflow:hidden;outline:1px solid var(--hairline);background:#101522;
+      opacity:.62;cursor:pointer;transition:opacity .2s
+    }
+    #poster-track figure:first-child {margin-left:calc((100% - var(--card))/2)}
+    #poster-track figure:last-child {margin-right:calc((100% - var(--card))/2)}
+    #poster-track figure[aria-current=true] {opacity:1;cursor:default}
+    #poster-track img {width:100%;height:100%;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
+    #poster-track figcaption {position:absolute;inset:46% 0 auto;text-align:center;font-size:14px}
+    .poster-dots {display:flex;gap:8px}
+    .poster-dots i {width:6px;height:6px;background:#ffffff42;border-radius:6px}
+    .poster-dots i.active {background:white;width:16px}
+    .poster-actions {display:flex;gap:12px;align-items:center;justify-content:center;flex-shrink:0;margin-bottom:auto}
     #save-poster:focus-visible {outline:2px solid white;outline-offset:3px}
   </style>
 </head>
@@ -671,13 +643,6 @@
 
   <!-- z-index: 3 | Strict 3-Row Full-Viewport Grid -->
   <div id="ui-grid">
-    <header id="top-safe-band">
-
-      <button id="skip-btn" class="top-pill-btn visible" type="button">跳至礼盒</button>
-      <button id="exit-btn" class="top-pill-btn visible" type="button">关闭</button>
-      <button id="replay-btn" class="top-pill-btn" type="button">重播</button>
-    </header>
-
     <main id="stage-mount"></main>
 
     <footer id="bottom-control-band">
@@ -692,15 +657,17 @@
   </div>
 
   <dialog id="posters" aria-label="保存分享海报">
-    <div class="poster-options" role="group" aria-label="选择海报">
-      <button type="button" data-style="space" aria-pressed="true">深空星轨</button>
-      <button type="button" data-style="festive" aria-pressed="false">新春喜报</button>
+    <div id="poster-track" tabindex="0" role="group" aria-label="左右滑动选择海报">
+      <figure data-design="space" aria-current="true">
+        <img hidden draggable="false" alt="深空星轨 · 年度回响分享海报">
+        <figcaption role="status">正在生成海报…</figcaption>
+      </figure>
+      <figure data-design="festive" aria-current="false">
+        <img hidden draggable="false" alt="新春喜报 · 年度回响分享海报">
+        <figcaption role="status">正在生成海报…</figcaption>
+      </figure>
     </div>
-    <figure>
-      <img hidden id="poster-image" alt="我的 2026 年度回响分享海报">
-      <div id="poster-info" role="status"></div>
-    </figure>
-    <small>可长按图片保存 · 分享时会显示消费、奖励和邀请码</small>
+    <div class="poster-dots" aria-hidden="true"><i class="active"></i><i></i></div>
     <div class="poster-actions">
       <button type="button" id="back-to-gift">返回礼盒</button>
       <button hidden type="button" id="poster-retry">重新生成</button>
@@ -717,24 +684,10 @@
       initialized = true;
       const REPORT_DATA = event.data.report;
       REPORT_DATA.rewardQuota = { currency: "¥", unit: "额度", amount: REPORT_DATA.amount,
-        kicker: "年度回馈额度", note: "领取后将直接计入账户余额" };
+        kicker: "年度回馈额度", note: "年度心意已到账" };
       const send = type => parent.postMessage({type}, '*');
-      const skip = document.getElementById('skip-btn');
-      document.getElementById('exit-btn').onclick = e => {e.stopPropagation(); send('annual:close')};
-      window.addEventListener('keydown', e => {if(e.key==='Escape' && !posterDialog.open) send('annual:close')});
-      skip.onclick = e => {e.stopPropagation(); updateSvgWaves(-1); mountFinaleGiftBox()};
-      let busy = false;
-      function refreshClaim(message) {
-        const b = document.getElementById('receive');
-        if (!b) return;
-        b.textContent = REPORT_DATA.claimed ? "已存入余额" : busy ? "领取中…" : "接收礼包";
-        b.disabled = busy || REPORT_DATA.claimed;
-        const note=document.getElementById('quota-sub');
-        if (note && (message || REPORT_DATA.claimed)) note.textContent=REPORT_DATA.claimed ? '年度心意已到账' : message;
-      }
-      window.addEventListener('message', e => {
-        if (e.source!==parent || e.data?.type!=='annual:result') return;
-        busy=false; REPORT_DATA.claimed=!!e.data.claimed; refreshClaim(e.data.message);
+      window.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !posterDialog.open) send('annual:close');
       });
       const MODEL_THEMES = {
         gemini: {
@@ -893,7 +846,6 @@
       const stageMount = document.getElementById("stage-mount");
       const bottomBar = document.getElementById("bottom-control-band");
       const tapPrompt = document.getElementById("tap-prompt");
-      const replayBtn = document.getElementById("replay-btn");
       const progSegs = Array.from(document.querySelectorAll(".prog-seg"));
 
       let W = window.innerWidth;
@@ -1079,12 +1031,12 @@
       // Keep all poster state inside this report. The host only sends the
       // authenticated invitation and a bundled image, never a session token.
       const posterDialog = document.getElementById("posters");
-      const preview = document.getElementById("poster-image");
+      const track = document.getElementById("poster-track");
+      const cards = Array.from(track.children);
+      const dots = posterDialog.querySelectorAll(".poster-dots i");
       const save = document.getElementById("save-poster");
-      const info = document.getElementById("poster-info");
       const retry = document.getElementById("poster-retry");
-      const designs = posterDialog.querySelectorAll("[data-style]");
-      let design = "space", generation = 0;
+      let selected = 0;
       const assets = new Map();
 
       function requestAsset(type) {
@@ -1116,20 +1068,55 @@
         return img;
       }
 
-      async function showPoster() {
-        const ticket = ++generation;
-        const festive = design === "festive";
-        designs.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.style === design)));
-        preview.hidden = save.hidden = retry.hidden = true;
-        save.removeAttribute("href");
-        preview.removeAttribute("src");
+      // The nearest card owns the download, regardless of image completion order.
+      function selectPoster() {
+        const max = track.scrollWidth - track.clientWidth;
+        selected = track.scrollLeft > max / 2 ? 1 : 0;
+        cards.forEach((card, i) => {
+          card.setAttribute("aria-current", String(i === selected));
+          dots[i].classList.toggle("active", i === selected);
+        });
+        const card = cards[selected];
+        const img = card.querySelector("img");
+        retry.hidden = card.dataset.state !== "error";
+        save.hidden = img.hidden;
+        if (img.hidden) save.removeAttribute("href");
+        else if (save.download !== "Castorice-2026-" + card.dataset.design + ".png" || !save.hasAttribute("href")) {
+          save.href = img.src;
+          save.download = "Castorice-2026-" + card.dataset.design + ".png";
+        }
+      }
+
+      function moveTo(index) {
+        track.scrollTo({
+          left: index ? track.scrollWidth - track.clientWidth : 0,
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+        });
+      }
+      track.addEventListener("scroll", selectPoster, {passive:true});
+      track.addEventListener("keydown", e => {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          moveTo(e.key === "ArrowRight" ? 1 : 0);
+        }
+      });
+      cards.forEach((card, i) => card.onclick = () => {
+        if (i !== selected) moveTo(i);
+      });
+
+      async function renderCard(card) {
+        if (card.dataset.state === "loading" || card.dataset.state === "ready") return;
+        card.dataset.state = "loading";
+        const festive = card.dataset.design === "festive";
+        const preview = card.querySelector("img");
+        const info = card.querySelector("figcaption");
         info.textContent = "正在生成海报…";
+        selectPoster();
         try {
           const [invite, bg] = await Promise.all([
             requestAsset("annual:invite"),
             festive ? requestAsset("annual:festive") : null
           ]);
-          if (ticket !== generation) return;
           const svg = waveMain.querySelector('svg').cloneNode(true);
           svg.setAttribute("width", "128");
           svg.setAttribute("height", "128");
@@ -1145,35 +1132,33 @@
               asSvg(new XMLSerializer().serializeToString(svg)).catch(() => null),
               bgUrl ? loadImage(bgUrl) : null
             ]);
-            if (ticket !== generation) return;
-            const url = drawPoster(festive, invite.nickname, invite.code, qr, model, background);
+            const url = drawPoster(festive, invite.nickname?.trim() || "星海旅人", invite.code, qr, model, background);
             if (!url.startsWith('data:image/png')) throw new Error('No PNG');
-            preview.src = save.href = url;
-            save.download = "Castorice-2026-" + design + ".png";
-            info.textContent = "";
-            preview.hidden = save.hidden = false;
+            preview.src = url;
+            await preview.decode();
+            info.hidden = true;
+            preview.hidden = false;
+            card.dataset.state = "ready";
           } finally {
             if (bgUrl) URL.revokeObjectURL(bgUrl);
           }
         } catch {
-          if (ticket !== generation) return;
-          assets.clear();
+          if (festive) assets.delete("annual:festive");
+          card.dataset.state = "error";
           info.textContent = "海报生成失败，请重试";
-          retry.hidden = false;
         }
+        if (posterDialog.open) selectPoster();
       }
-      designs.forEach(b => b.onclick = () => {
-        if (design === b.dataset.style) return;
-        design = b.dataset.style;
-        showPoster();
-      });
-      retry.onclick = showPoster;
+
+      function showPosters() {
+        posterDialog.showModal();
+        track.scrollLeft = 0;
+        track.focus({preventScroll:true});
+        selectPoster();
+        cards.forEach(renderCard);
+      }
+      retry.onclick = () => cards.forEach(renderCard);
       document.getElementById("back-to-gift").onclick = () => posterDialog.close();
-      posterDialog.onclose = () => {
-        generation++;
-        save.removeAttribute("href");
-        preview.removeAttribute("src");
-      };
 
       function drawPoster(festive, displayNick, codeStr, qrImage, modelImage, background) {
         const canvas = document.createElement("canvas");
@@ -1958,8 +1943,7 @@
               finishedCount++;
               if (finishedCount === digitReels.length) {
                 rollerEl.classList.add("settled");
-                const receive=document.getElementById("receive");
-                if (receive) { receive.hidden=false; document.getElementById("share-poster").hidden=false; refreshClaim(); }
+                document.getElementById("share-poster").hidden = false;
                 if (subEl) subEl.classList.add("visible");
                 const rect = rollerEl.getBoundingClientRect();
                 spawnGiftStardust(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5, 34, rect.width * 0.7);
@@ -2095,12 +2079,11 @@
       // 7. VIEW MOUNTING: COVER, 4 STREAMLINED SLIDES, & FESTIVE GIFT BOX FINALE
       // =======================================================================
       function showCover() {
-        setMode("COVER"); skip.hidden=false;
+        setMode("COVER");
         currentSlideIdx = 0;
         slideNudgeTargetX = 0;
         uiGrid.classList.remove("clickable");
         bottomBar.classList.remove("visible");
-        replayBtn.classList.remove("visible");
         updateSvgWaves(-1);
         giftStardust = [];
 
@@ -2203,10 +2186,10 @@
       }
 
       function mountFinaleGiftBox() {
-        setMode("FINALE"); skip.hidden=true;
+        setMode("FINALE");
         uiGrid.classList.remove("clickable");
         bottomBar.classList.remove("visible");
-        replayBtn.classList.add("visible");
+        uiGrid.classList.add("finale");
 
         const seam = (MODEL_THEMES[activeModelKey] || MODEL_THEMES.gemini).seamColors;
 
@@ -2220,7 +2203,7 @@
               <div id="quota-sub" class="quota-sub">${REPORT_DATA.rewardQuota.note}</div>
             </div>
 
-            <button id="gift-btn" class="gift-btn" type="button" aria-label="轻触开启年度礼盒">
+            <div class="gift-art" aria-hidden="true">
               <svg class="gift-svg" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
                   <!-- 朱漆暗红盒身（全场唯一保留的新年元素） -->
@@ -2272,60 +2255,61 @@
                   <path d="M38 54H142" stroke="rgba(255,234,196,0.28)" stroke-width="1" stroke-linecap="round" />
                 </g>
               </svg>
-            </button>
+            </div>
 
-            <div id="gift-caption" class="gift-caption">轻触礼盒，拆开年度额度奖励</div>
-            <button hidden type="button" id="receive">接收礼包</button>
+            <div hidden id="gift-caption" role="status" class="gift-caption"></div>
+            <button type="button" id="receive">接收礼包</button>
             <button hidden type="button" id="share-poster">保存分享海报</button>
+            <button type="button" id="exit-btn">退出</button>
           `;
           stageMount.appendChild(view);
-
-          const giftBtn = view.querySelector("#gift-btn");
-          const quotaReveal = view.querySelector("#quota-reveal");
-          const quotaRoller = view.querySelector("#quota-roller");
-          const quotaSub = view.querySelector("#quota-sub");
+          const gift = view.querySelector(".gift-art");
+          const receive = view.querySelector("#receive");
           const caption = view.querySelector("#gift-caption");
-          let opened = false;
+          view.querySelector("#exit-btn").onclick = () => send("annual:close");
+          view.querySelector("#share-poster").onclick = showPosters;
 
+          function reveal() {
+            receive.remove();
+            caption.remove();
+            gift.classList.remove("floating");
+            gift.classList.add("opened");
+            view.querySelector("#quota-reveal").classList.add("revealed");
+            const rect = gift.getBoundingClientRect();
+            spawnGiftStardust(rect.left + rect.width * 0.5, rect.top + rect.height * 0.44, 52, 68);
+            setTimeout(() => {
+              if (!view.isConnected) return;
+              playSlotQuotaRoll(view.querySelector("#quota-roller"), view.querySelector("#quota-sub"), REPORT_DATA.rewardQuota.amount);
+            }, 180);
+          }
+
+          if (REPORT_DATA.claimed) {
+            reveal();
+            return;
+          }
           setTimeout(() => {
-            if (!opened && giftBtn.isConnected) {
-              giftBtn.classList.add("floating");
-            }
+            if (!REPORT_DATA.claimed && gift.isConnected) gift.classList.add("floating");
           }, 880);
-
-
-          const receive = view.querySelector('#receive');
-          const share = view.querySelector('#share-poster');
-          share.onclick = e => {
-            e.stopPropagation();
-            posterDialog.showModal();
-            showPoster();
-          };
-          receive.onclick = e => {
-            e.stopPropagation();
-            if (busy || REPORT_DATA.claimed || !opened) return;
-            busy=true;
-            refreshClaim();
+          receive.onclick = () => {
+            if (receive.disabled || REPORT_DATA.claimed) return;
+            receive.disabled = true;
+            receive.textContent = "领取中…";
+            caption.hidden = true;
             send("annual:claim");
           };
-          refreshClaim();
-          giftBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            if (opened) return;
-            opened = true;
-            giftBtn.classList.remove("floating");
-            giftBtn.classList.add("opened");
-            quotaReveal.classList.add("revealed");
-            caption.hidden=true; giftBtn.disabled=true;
-
-
-            const rect = giftBtn.getBoundingClientRect();
-            spawnGiftStardust(rect.left + rect.width * 0.5, rect.top + rect.height * 0.44, 52, 68);
-
-            setTimeout(() => {
-              if (!quotaRoller.isConnected) return;
-              playSlotQuotaRoll(quotaRoller, quotaSub, REPORT_DATA.rewardQuota.amount);
-            }, 180);
+          // The box stays closed until the host confirms the credit or recovers its receipt.
+          window.addEventListener("message", function result(e) {
+            if (e.source !== parent || e.origin !== event.origin || e.data?.type !== "annual:result" || !receive.disabled) return;
+            if (!e.data.claimed) {
+              receive.disabled = false;
+              receive.textContent = "接收礼包";
+              caption.textContent = e.data.message || "暂时无法确认，请重试";
+              caption.hidden = false;
+              return;
+            }
+            window.removeEventListener("message", result);
+            REPORT_DATA.claimed = true;
+            reveal();
           });
         });
       }
@@ -2371,11 +2355,6 @@
             handleAdvance();
           }
         }
-      });
-
-      replayBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        showCover();
       });
 
       // =======================================================================
