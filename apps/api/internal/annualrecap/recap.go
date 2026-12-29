@@ -17,23 +17,22 @@ import (
 
 const (
 	// [Jan 1 midnight, Dec 31 08:00), Asia/Shanghai.
-	year         = 2026
-	start  int64 = 1767196800
-	cutoff int64 = 1798675200
+	year          = 2026
+	start   int64 = 1767196800
+	cutoff  int64 = 1798675200
+	launch  int64 = cutoff + 5*60 // Dec 31 08:05, Asia/Shanghai.
+	preWake int64 = 45            // Arm before the 15-second scheduler tick can miss cutoff.
 )
 
 var shanghai = time.FixedZone("UTC+8", 8*3600)
 
 type Campaign struct {
-	Year       int    `gorm:"primaryKey;autoIncrement:false"`
-	Unit       string `gorm:"size:64"`
-	Rate       string `gorm:"size:64"`
-	Through    int64
-	BuildUntil int64
-	Rechecked  bool
-	TailFrom   int64
-	Cursor     int
-	Final      bool
+	Year      int    `gorm:"primaryKey;autoIncrement:false"`
+	Unit      string `gorm:"size:64"`
+	Rate      string `gorm:"size:64"`
+	Through   int64
+	Rechecked bool
+	Final     bool
 }
 
 type Snapshot struct {

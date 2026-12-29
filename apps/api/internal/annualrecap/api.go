@@ -16,8 +16,8 @@ var errPending = errors.New("annual report pending")
 func Status(c contract.Context) {
 	now := clock().Unix()
 	hidden := common.H{"visible": false}
-	if live() && now < cutoff {
-		hidden["retryAfter"] = min(cutoff-now, 86400)
+	if live() && now < launch {
+		hidden["retryAfter"] = min(launch-now, 86400)
 		common.CtxApiSuccess(c, hidden)
 		return
 	}
@@ -26,7 +26,7 @@ func Status(c contract.Context) {
 	if err != nil {
 		if !errors.Is(err, unavailable) {
 			hidden["retryAfter"] = 15
-			if now >= cutoff && now < cutoff+10 {
+			if now >= launch && now < launch+10 {
 				hidden["retryAfter"] = 1
 			}
 		}

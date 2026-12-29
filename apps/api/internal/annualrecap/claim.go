@@ -25,13 +25,13 @@ func ready(db *gorm.DB, id int, now int64) (Snapshot, error) {
 	if err := db.Where("year = ?", year).Find(&c).Error; err != nil {
 		return row, err
 	}
-	if !c.Final {
+	if !c.Final || !c.Rechecked {
 		return row, errPending
 	}
 	if err := db.Where("year = ? AND user_id = ?", year, id).Find(&row).Error; err != nil {
 		return row, err
 	}
-	if row.Pending || !c.Rechecked && row.Reward == 0 {
+	if row.Pending {
 		return row, errPending
 	}
 	lo, hi := band(row.Spend)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/internal/billing"
 	"github.com/QuantumNous/new-api/internal/common"
@@ -31,7 +32,7 @@ func database(t *testing.T) *gorm.DB {
 
 func fixture(t *testing.T) *gorm.DB {
 	t.Helper()
-	t.Setenv("ANNUAL_RECAP_MODE", "live")
+	t.Setenv("ANNUAL_RECAP_MODE", "")
 	t.Setenv("ANNUAL_RECAP_CLOSE_AT", "0")
 	t.Setenv("ANNUAL_RECAP_LAG_SECONDS", "30")
 	db := database(t)
@@ -46,6 +47,97 @@ func fixture(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(&identity.User{}, &usage.Log{}, &billing.TopUp{}, &billing.SubscriptionOrder{}, &task.Task{}, &task.Midjourney{}, &Campaign{}, &Snapshot{}, &Receipt{}))
 	require.NoError(t, db.Create(&identity.User{Id: 7, Username: "recap", Status: 1, Quota: 120, UsedQuota: 987}).Error)
 	return db
+}
+
+func at(seconds int64) func() time.Time {
+	return func() time.Time { return time.Unix(seconds, 0) }
+}
+
+func TestAutomaticSchedule(t *testing.T) {
+	db := fixture(t)
+	ctx := t.Context()
+	require.Equal(t, time.Date(2026, 12, 31, 8, 0, 0, 0, shanghai).Unix(), cutoff)
+	require.Equal(t, time.Date(2026, 12, 31, 8, 5, 0, 0, shanghai).Unix(), launch)
+	old := clock
+	t.Cleanup(func() { clock = old })
+	clock = at(cutoff - preWake - 1)
+	assert.False(t, ShouldRun())
+	_, err := Run(ctx)
+	require.NoError(t, err)
+	clock = at(cutoff - preWake)
+	assert.True(t, ShouldRun())
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = Run(canceled)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, prepare(ctx, at(cutoff-1)))
+	var count int64
+	require.NoError(t, db.Model(&Campaign{}).Count(&count).Error)
+	assert.Zero(t, count)
+	require.NoError(t, db.Create(&usage.Log{UserId: 7, Type: 2, CreatedAt: cutoff - 1, Quota: 10000}).Error)
+	clock = at(cutoff)
+	assert.True(t, ShouldRun())
+	_, err = Run(ctx)
+	require.NoError(t, err)
+	var first Snapshot
+	require.NoError(t, db.Where("user_id = ?", 7).Take(&first).Error)
+	assert.EqualValues(t, 100, first.Spend)
+	assert.Positive(t, first.Reward)
+	// An already eligible account can change tiers on a delayed pre-cutoff settlement.
+	require.NoError(t, db.Create(&usage.Log{UserId: 7, Type: 2, CreatedAt: cutoff - 1, Quota: 300000}).Error)
+	clock = at(cutoff + 30)
+	assert.True(t, ShouldRun())
+	_, err = Run(ctx)
+	require.NoError(t, err)
+	assert.False(t, ShouldRun())
+	_, err = claim(ctx, 7, launch-1)
+	assert.ErrorIs(t, err, unavailable)
+	require.NoError(t, db.Model(&Receipt{}).Count(&count).Error)
+	assert.Zero(t, count)
+	row, err := ready(db, 7, launch)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3100, row.Spend)
+	assert.GreaterOrEqual(t, row.Reward, 300)
+	clock = at(launch)
+	t.Setenv("ANNUAL_RECAP_MODE", "off")
+	assert.False(t, ShouldRun())
+	_, err = ready(db, 7, launch)
+	assert.ErrorIs(t, err, unavailable)
+}
+
+func TestResumeAfterLaunch(t *testing.T) {
+	db := fixture(t)
+	ctx := t.Context()
+	old := clock
+	t.Cleanup(func() { clock = old })
+	clock = at(launch)
+	require.NoError(t, db.Create(&[]usage.Log{
+		{UserId: 7, Type: 2, CreatedAt: start + 1, Quota: 10000},
+		{UserId: 8, Type: 2, CreatedAt: start + 1, Quota: 300000},
+	}).Error)
+	// Simulate a restart after one successful batch.
+	c, err := campaign(db)
+	require.NoError(t, err)
+	require.NoError(t, enqueue(ctx, db, c, false, 30))
+	c.Final = true
+	require.NoError(t, enqueue(ctx, db, c, true, 30))
+	c.Rechecked = true
+	require.NoError(t, recalculate(ctx, db, c, []int{7}, cutoff))
+	before, err := ready(db, 7, launch)
+	require.NoError(t, err)
+	_, err = ready(db, 8, launch)
+	assert.ErrorIs(t, err, errPending)
+	_, err = claim(ctx, 8, launch)
+	assert.ErrorIs(t, err, errPending)
+	assert.True(t, ShouldRun())
+	_, err = Run(ctx)
+	require.NoError(t, err)
+	after, err := ready(db, 7, launch+1)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	_, err = ready(db, 8, launch+1)
+	require.NoError(t, err)
+	assert.False(t, ShouldRun())
 }
 
 func TestFenThresholds(t *testing.T) {
@@ -79,33 +171,31 @@ func TestCutoffNetUsageAndReport(t *testing.T) {
 		{UserId: 10, Type: 2, Quota: 49, CreatedAt: start + 1},
 		{UserId: 10, Type: 2, Quota: 9701, CreatedAt: start + 2},
 	}).Error)
-	require.NoError(t, prepare(ctx, cutoff-600))
+	require.NoError(t, prepare(ctx, at(cutoff-600)))
 	_, err := ready(db, 7, cutoff-1)
 	require.Error(t, err)
-	require.NoError(t, prepare(ctx, cutoff))
-	row, err := ready(db, 7, cutoff)
+	require.NoError(t, prepare(ctx, at(cutoff)))
+	_, err = ready(db, 7, launch-1)
+	require.ErrorIs(t, err, unavailable)
+	require.NoError(t, db.Create(&usage.Log{UserId: 11, Type: 2, Quota: 300000, CreatedAt: cutoff - 1}).Error)
+	require.NoError(t, prepare(ctx, at(cutoff+31)))
+	row, err := ready(db, 7, launch)
 	require.NoError(t, err)
 	assert.EqualValues(t, 995, row.Spend)
 	assert.Contains(t, row.Payload, "7 分")
 	assert.Contains(t, row.Payload, "claude")
-	_, err = ready(db, 8, cutoff)
-	assert.ErrorIs(t, err, errPending)
-	require.NoError(t, db.Create(&usage.Log{UserId: 11, Type: 2, Quota: 300000, CreatedAt: cutoff - 1}).Error)
-	_, err = ready(db, 9, cutoff)
-	assert.ErrorIs(t, err, errPending)
-	require.NoError(t, prepare(ctx, cutoff+31))
-	_, err = ready(db, 8, cutoff+31)
+	_, err = ready(db, 8, launch)
 	assert.ErrorIs(t, err, unavailable)
-	first, err := ready(db, 11, cutoff+31)
+	first, err := ready(db, 11, launch)
 	require.NoError(t, err)
 	assert.EqualValues(t, 3000, first.Spend)
-	late, err := ready(db, 9, cutoff+31)
+	late, err := ready(db, 9, launch)
 	require.NoError(t, err)
 	assert.EqualValues(t, 98, late.Spend)
-	rounded, err := ready(db, 10, cutoff+31)
+	rounded, err := ready(db, 10, launch)
 	require.NoError(t, err)
 	assert.EqualValues(t, 98, rounded.Spend)
-	require.NoError(t, prepare(ctx, cutoff+600))
+	require.NoError(t, prepare(ctx, at(cutoff+600)))
 	frozen, err := ready(db, 7, cutoff+600)
 	require.NoError(t, err)
 	assert.Equal(t, row, frozen)
@@ -123,8 +213,8 @@ func TestTaskFinalChargeOnly(t *testing.T) {
 		{UserId: 7, Type: 2, Quota: 500000, CreatedAt: start + 1, Other: `{"is_task":true}`},
 		{UserId: 7, Type: 6, Quota: 30000, CreatedAt: start + 120, Other: `{"task_id":"video"}`},
 	}).Error)
-	require.NoError(t, prepare(context.Background(), cutoff+90))
-	row, err := ready(db, 7, cutoff+90)
+	require.NoError(t, prepare(context.Background(), at(cutoff+90)))
+	row, err := ready(db, 7, launch)
 	require.NoError(t, err)
 	assert.EqualValues(t, 900, row.Spend)
 }
@@ -141,7 +231,7 @@ func TestConcurrentClaimAndRetry(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 100 {
 		wg.Go(func() {
-			receipt, err := claim(context.Background(), 7, cutoff)
+			receipt, err := claim(context.Background(), 7, launch)
 			assert.NoError(t, err)
 			assert.Equal(t, "AR26-7", receipt.Serial)
 		})
@@ -159,7 +249,7 @@ func TestConcurrentClaimAndRetry(t *testing.T) {
 	require.Len(t, logs, 1)
 	assert.Equal(t, usage.LogTypeSystem, logs[0].Type)
 	assert.Contains(t, logs[0].Content, "¥1.00")
-	_, err := claim(context.Background(), 8, cutoff)
+	_, err := claim(context.Background(), 8, launch)
 	assert.ErrorIs(t, err, unavailable)
 }
 
@@ -167,11 +257,11 @@ func TestOverflowAndLogFailureRollBack(t *testing.T) {
 	db := fixture(t)
 	eligible(t, db)
 	require.NoError(t, db.Model(&identity.User{}).Where("id=7").Update("quota", common.MaxQuota-10).Error)
-	_, err := claim(context.Background(), 7, cutoff)
+	_, err := claim(context.Background(), 7, launch)
 	assert.ErrorIs(t, err, capacity)
 	require.NoError(t, db.Model(&identity.User{}).Where("id=7").Update("quota", 120).Error)
 	require.NoError(t, db.Migrator().DropTable(&usage.Log{}))
-	_, err = claim(context.Background(), 7, cutoff)
+	_, err = claim(context.Background(), 7, launch)
 	require.Error(t, err)
 	var count int64
 	require.NoError(t, db.Model(&Receipt{}).Count(&count).Error)
@@ -186,12 +276,12 @@ func TestSplitLogRecovery(t *testing.T) {
 	eligible(t, db)
 	dbx.LogDB = database(t)
 	ctx := context.Background()
-	_, err := claim(ctx, 7, cutoff)
+	_, err := claim(ctx, 7, launch)
 	require.NoError(t, err)
 	require.NoError(t, dbx.LogDB.AutoMigrate(&usage.Log{}))
-	require.NoError(t, deliverPending(ctx, cutoff+150))
-	require.NoError(t, deliverPending(ctx, cutoff+300))
-	_, err = claim(ctx, 7, cutoff+500)
+	require.NoError(t, deliverPending(ctx, launch+150))
+	require.NoError(t, deliverPending(ctx, launch+300))
+	_, err = claim(ctx, 7, launch+500)
 	require.NoError(t, err)
 	var count int64
 	require.NoError(t, dbx.LogDB.Model(&usage.Log{}).Count(&count).Error)

@@ -18,7 +18,7 @@ import (
 func TestAuthenticatedReportLifecycle(t *testing.T) {
 	db := fixture(t)
 	require.NoError(t, db.Create(&usage.Log{UserId: 7, Type: 2, CreatedAt: start + 600, Quota: 300000, ModelName: "deepseek-chat"}).Error)
-	require.NoError(t, prepare(t.Context(), cutoff+45))
+	require.NoError(t, prepare(t.Context(), at(cutoff+45)))
 	old := clock
 	t.Cleanup(func() { clock = old })
 	now := cutoff - 1
@@ -33,13 +33,29 @@ func TestAuthenticatedReportLifecycle(t *testing.T) {
 		require.NoError(t, common.DecodeJson(res.Body, &out))
 		return out
 	}
-	assert.Equal(t, false, call("GET", Status)["data"].(map[string]any)["visible"])
-	assert.Equal(t, false, call("POST", Claim)["success"])
-	now = cutoff + 60
+	for _, second := range []int64{cutoff - 1, cutoff, launch - 1} {
+		now = second
+		hidden := call("GET", Status)["data"].(map[string]any)
+		assert.Equal(t, false, hidden["visible"])
+		assert.EqualValues(t, launch-now, hidden["retryAfter"])
+		assert.Equal(t, false, call("GET", Report)["success"])
+		assert.Equal(t, false, call("POST", Seen)["success"])
+		assert.Equal(t, false, call("POST", Claim)["success"])
+	}
+	now = launch
 	id = 8
 	assert.Equal(t, false, call("GET", Report)["success"])
 	assert.Equal(t, false, call("POST", Claim)["success"])
+	assert.NotContains(t, call("GET", Status)["data"], "retryAfter")
 	id = 7
+	require.NoError(t, db.Model(&Snapshot{}).Where("user_id = ?", id).Update("pending", true).Error)
+	waiting := call("GET", Status)["data"].(map[string]any)
+	assert.Equal(t, false, waiting["visible"])
+	assert.EqualValues(t, 1, waiting["retryAfter"])
+	assert.Equal(t, false, call("POST", Seen)["success"])
+	assert.Equal(t, false, call("GET", Report)["success"])
+	assert.Equal(t, false, call("POST", Claim)["success"])
+	require.NoError(t, prepare(t.Context(), clock))
 	assert.Equal(t, true, call("GET", Status)["data"].(map[string]any)["auto"])
 	assert.Equal(t, true, call("POST", Seen)["data"].(map[string]any)["show"])
 	assert.Equal(t, false, call("POST", Seen)["data"].(map[string]any)["show"])

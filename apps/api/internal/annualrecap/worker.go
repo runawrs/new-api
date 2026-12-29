@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"slices"
-	"sort"
 	"strconv"
 	"time"
 
@@ -17,17 +16,22 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-func live() bool { return os.Getenv("ANNUAL_RECAP_MODE") == "live" }
+// The one-off campaign runs automatically. Preserve explicit operator overrides.
+func live() bool {
+	mode := os.Getenv("ANNUAL_RECAP_MODE")
+	return mode == "" || mode == "live"
+}
 
 func enabled() bool { return live() || os.Getenv("ANNUAL_RECAP_MODE") == "preview" }
 
 func open(now int64) bool {
 	end := common.GetEnvOrDefault("ANNUAL_RECAP_CLOSE_AT", 0)
-	return live() && now >= cutoff && (end == 0 || now < int64(end))
+	return live() && now >= launch && (end == 0 || now < int64(end))
 }
 
 func ShouldRun() bool {
-	if !enabled() || time.Now().Unix() < start {
+	now := clock().Unix()
+	if !enabled() || now < cutoff-preWake {
 		return false
 	}
 	var c Campaign
@@ -38,19 +42,10 @@ func ShouldRun() bool {
 	if dbx.DB.Model(&Snapshot{}).Where("year = ? AND pending = ?", year, true).Limit(1).Count(&n).Error != nil || n > 0 {
 		return true
 	}
-	return dbx.DB.Model(&Receipt{}).Where("logged = ? AND retry_at <= ?", false, time.Now().Unix()).Count(&n).Error == nil && n > 0
+	return dbx.DB.Model(&Receipt{}).Where("logged = ? AND retry_at <= ?", false, now).Count(&n).Error == nil && n > 0
 }
 
-func Interval() time.Duration {
-	left := cutoff - time.Now().Unix()
-	if left > 3600 {
-		return time.Hour
-	}
-	if left > 180 {
-		return time.Minute
-	}
-	return 15 * time.Second
-}
+func Interval() time.Duration { return 15 * time.Second }
 
 func campaign(db *gorm.DB) (Campaign, error) {
 	c := Campaign{Year: year, Unit: strconv.FormatFloat(common.QuotaPerUnit, 'f', -1, 64), Rate: strconv.FormatFloat(billing.USDExchangeRate, 'f', -1, 64)}
@@ -71,8 +66,7 @@ func campaign(db *gorm.DB) (Campaign, error) {
 	return c, nil
 }
 
-// Only new activity can invalidate a prepared snapshot. Use an overlap for
-// delayed inserts and replay complete user histories instead of adding deltas.
+// Discover candidate users, including task settlements and late refunds.
 func changed(ctx context.Context, since, until int64) ([]int, error) {
 	db := dbx.DB.WithContext(ctx)
 	queries := []*gorm.DB{
@@ -123,26 +117,61 @@ func recalculate(ctx context.Context, db *gorm.DB, c Campaign, ids []int, until 
 		if e := dbx.LockForUpdate(tx).Where("year = ?", year).Take(&current).Error; e != nil {
 			return e
 		}
-		if current.Final != c.Final || current.Through != c.Through {
+		if !current.Final || current.Rechecked != c.Rechecked {
 			return errors.New("annual build superseded")
 		}
-		if c.Final {
-			for i := range rows {
-				row := &rows[i]
-				if e := tx.Model(&Snapshot{}).Where("year = ? AND user_id = ? AND pending = ?", year, row.UserID, true).Select("spend", "reward", "credit", "payload", "pending", "hold").Updates(row).Error; e != nil {
-					return e
-				}
+		for i := range rows {
+			row := &rows[i]
+			if e := tx.Model(&Snapshot{}).Where("year = ? AND user_id = ? AND pending = ?", year, row.UserID, true).Select("spend", "reward", "credit", "payload", "pending", "hold").Updates(row).Error; e != nil {
+				return e
 			}
-			return nil
 		}
-		if e := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "year"}, {Name: "user_id"}}, DoUpdates: clause.AssignmentColumns([]string{"spend", "reward", "credit", "payload", "hold"})}).Create(&rows).Error; e != nil {
-			return e
-		}
-		return tx.Model(&Campaign{}).Where("year = ?", year).Update("cursor", ids[len(ids)-1]).Error
+		return nil
 	})
 }
 
-func prepare(ctx context.Context, now int64) error {
+// Seed the durable work queue at 08:00, then reconcile the final window once
+// after the log ingestion allowance. Only the short discovery phase is shared.
+// Each subsequent batch commits independently and clears its own pending flags.
+func enqueue(ctx context.Context, db *gorm.DB, c Campaign, recheck bool, lag int64) error {
+	from := start
+	if recheck {
+		from = max(start, cutoff-max(300, lag))
+	}
+	ids, err := changed(ctx, from, cutoff)
+	if err != nil {
+		return err
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		var guard Campaign
+		if err := dbx.LockForUpdate(tx).Where("year = ?", year).Take(&guard).Error; err != nil {
+			return err
+		}
+		if guard.Final != c.Final || guard.Rechecked != c.Rechecked {
+			return errors.New("annual queue superseded")
+		}
+		for chunk := range slices.Chunk(ids, 64) {
+			rows := make([]Snapshot, 0, len(chunk))
+			for _, id := range chunk {
+				rows = append(rows, Snapshot{Year: year, UserID: id, Pending: true})
+			}
+			if err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "year"}, {Name: "user_id"}},
+				DoUpdates: clause.Assignments(map[string]any{"pending": true}),
+			}).Create(&rows).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&Campaign{}).Where("year = ?", year).Updates(map[string]any{
+			"final": true, "through": cutoff, "rechecked": recheck,
+		}).Error
+	})
+}
+
+func prepare(ctx context.Context, now func() time.Time) error {
+	if !enabled() || now().Unix() < cutoff {
+		return nil
+	}
 	if !common.LogConsumeEnabled {
 		return errors.New("annual recap requires consumption logs")
 	}
@@ -151,98 +180,21 @@ func prepare(ctx context.Context, now int64) error {
 	if err != nil {
 		return err
 	}
+	lag := int64(max(0, common.GetEnvOrDefault("ANNUAL_RECAP_LAG_SECONDS", 30)))
 	if !c.Final {
-		until := min(now, cutoff)
-		if now < cutoff {
-			if c.BuildUntil == 0 {
-				if e := db.Model(&Campaign{}).Where("year = ? AND final = ?", year, false).Update("build_until", until).Error; e != nil {
-					return e
-				}
-			} else {
-				until = c.BuildUntil
-			}
-		}
-		from := max(start, c.Through-int64(max(300, common.GetEnvOrDefault("ANNUAL_RECAP_LAG_SECONDS", 30))))
-		ids, e := changed(ctx, from, until)
-		if e != nil {
-			return e
-		}
-		if now < cutoff {
-			if c.BuildUntil != 0 {
-				ids = ids[sort.SearchInts(ids, c.Cursor+1):]
-			}
-			for chunk := range slices.Chunk(ids, 32) {
-				if err = recalculate(ctx, db, c, chunk, until); err != nil {
-					return err
-				}
-			}
-			return db.Model(&Campaign{}).Where("year = ? AND final = ?", year, false).Updates(map[string]any{"through": until, "build_until": 0, "cursor": 0}).Error
-		}
-		// Publish untouched users in a single flip. New users and the final
-		// overlapping window stay invisible until the lag allowance has elapsed.
-		err = db.Transaction(func(tx *gorm.DB) error {
-			var current Campaign
-			if e := dbx.LockForUpdate(tx).Where("year = ?", year).Take(&current).Error; e != nil {
-				return e
-			}
-			if current.Final {
-				return nil
-			}
-			for chunk := range slices.Chunk(ids, 64) {
-				pending := make([]Snapshot, 0, len(chunk))
-				for _, id := range chunk {
-					pending = append(pending, Snapshot{Year: year, UserID: id, Pending: true})
-				}
-				if e := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "year"}, {Name: "user_id"}}, DoUpdates: clause.Assignments(map[string]any{"pending": true})}).Create(&pending).Error; e != nil {
-					return e
-				}
-			}
-			return tx.Model(&Campaign{}).Where("year = ?", year).Updates(map[string]any{"final": true, "tail_from": from, "through": cutoff, "build_until": 0, "cursor": 0}).Error
-		})
-		if err != nil {
+		if err := enqueue(ctx, db, c, false, lag); err != nil {
 			return err
 		}
 		c.Final = true
-		c.TailFrom = from
-		c.Through = cutoff
-	}
-	if now < cutoff+int64(max(0, common.GetEnvOrDefault("ANNUAL_RECAP_LAG_SECONDS", 30))) {
-		return nil
-	}
-	// A user may first appear in a delayed insert after the initial flip.
-	if !c.Rechecked {
-		ids, e := changed(ctx, max(start, c.TailFrom), cutoff)
-		if e != nil {
-			return e
-		}
-		e = db.Transaction(func(tx *gorm.DB) error {
-			var guard Campaign
-			if err := dbx.LockForUpdate(tx).Where("year = ?", year).Take(&guard).Error; err != nil {
-				return err
-			}
-			if guard.Rechecked {
-				return nil
-			}
-			for chunk := range slices.Chunk(ids, 64) {
-				rows := make([]Snapshot, 0, len(chunk))
-				for _, id := range chunk {
-					rows = append(rows, Snapshot{Year: year, UserID: id, Pending: true})
-				}
-				if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error; err != nil {
-					return err
-				}
-				// Keep already published amounts immutable.
-				if err := tx.Model(&Snapshot{}).Where("year = ? AND user_id IN ? AND reward = 0", year, chunk).Update("pending", true).Error; err != nil {
-					return err
-				}
-			}
-			return tx.Model(&Campaign{}).Where("year = ?", year).Update("rechecked", true).Error
-		})
-		if e != nil {
-			return e
-		}
 	}
 	for {
+		// Do not wait for a large annual backlog to drain before checking late writes.
+		if !c.Rechecked && now().Unix()-cutoff >= lag {
+			if err := enqueue(ctx, db, c, true, lag); err != nil {
+				return err
+			}
+			c.Rechecked = true
+		}
 		var ids []int
 		err = db.Model(&Snapshot{}).Where("year = ? AND pending = ?", year, true).Order("user_id").Limit(32).Pluck("user_id", &ids).Error
 		if err != nil || len(ids) == 0 {
@@ -255,19 +207,25 @@ func prepare(ctx context.Context, now int64) error {
 }
 
 func Run(ctx context.Context) (any, error) {
-	now := time.Now().Unix()
-	logErr := deliverPending(ctx, now)
-	if remaining := cutoff - now; remaining > 0 && remaining <= 45 {
-		timer := time.NewTimer(time.Until(time.Unix(cutoff, 0)))
+	now := clock()
+	if !enabled() || now.Unix() < cutoff-preWake {
+		return nil, nil
+	}
+	if now.Unix() < cutoff {
+		timer := time.NewTimer(time.Unix(cutoff, 0).Sub(now))
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-timer.C:
-			now = time.Now().Unix()
+			now = clock()
 		}
 	}
-	if err := prepare(ctx, now); err != nil {
+	if now.Unix() < cutoff || !enabled() {
+		return nil, nil
+	}
+	logErr := deliverPending(ctx, now.Unix())
+	if err := prepare(ctx, clock); err != nil {
 		return nil, err
 	}
 	type Total struct {
