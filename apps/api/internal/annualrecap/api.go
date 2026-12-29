@@ -16,6 +16,10 @@ var errPending = errors.New("annual report pending")
 func Status(c contract.Context) {
 	now := clock().Unix()
 	hidden := common.H{"visible": false}
+	if earlyAccess(c.GetInt("id"), now) {
+		common.CtxApiSuccess(c, common.H{"visible": true, "preview": true, "retryAfter": min(launch-now, 86400)})
+		return
+	}
 	if live() && now < launch {
 		hidden["retryAfter"] = min(launch-now, 86400)
 		common.CtxApiSuccess(c, hidden)
@@ -54,8 +58,18 @@ func Seen(c contract.Context) {
 }
 
 func Report(c contract.Context) {
+	now, id := clock().Unix(), c.GetInt("id")
+	if earlyAccess(id, now) {
+		data, err := previewReport(c.Context(), now)
+		if err != nil {
+			common.CtxApiErrorMsg(c, "unavailable")
+			return
+		}
+		common.CtxApiSuccess(c, data)
+		return
+	}
 	db := dbx.DB.WithContext(c.Context())
-	row, err := ready(db, c.GetInt("id"), clock().Unix())
+	row, err := ready(db, id, now)
 	var data common.H
 	if err != nil || common.UnmarshalJsonStr(row.Payload, &data) != nil || data == nil {
 		common.CtxApiErrorMsg(c, "unavailable")

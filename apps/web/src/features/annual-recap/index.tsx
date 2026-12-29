@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useRef, useState, lazy, Suspense } from 'react'
+import { useEffect, useState, lazy, Suspense } from 'react'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -26,12 +26,15 @@ const base = '/api/user/annual-recap/'
 type Status = {
   visible: boolean
   auto?: boolean
+  preview?: boolean
   retryAfter?: number
 }
 
 function Eligibility({ uid }: { uid: number }) {
-  const [visible, show] = useState(false)
-  const automatic = useRef(false)
+  const [entry, show] = useState<{
+    mode: 'preview' | 'live'
+    auto: boolean
+  } | null>(null)
   useEffect(() => {
     let ended = false
     let busy = false
@@ -50,12 +53,28 @@ function Eligibility({ uid }: { uid: number }) {
         })
         if (!current()) return
         const status: Status = res.data.success && res.data.data
+        if (status?.retryAfter)
+          timer = setTimeout(check, status.retryAfter * 1000)
         if (!status?.visible) {
-          show(false)
-          if (status?.retryAfter)
-            timer = setTimeout(check, status.retryAfter * 1000)
+          show(null)
           return
         }
+        if (status.preview) {
+          // A preview must not consume the official first-view marker.
+          let auto = false
+          try {
+            const key = 'annual-recap-preview-2026-' + uid
+            auto = !sessionStorage.getItem(key)
+            sessionStorage.setItem(key, '1')
+          } catch {
+            // The dock remains usable without browser storage.
+          }
+          show((prev) =>
+            prev?.mode === 'preview' ? prev : { mode: 'preview', auto }
+          )
+          return
+        }
+        let auto = false
         if (status.auto) {
           const seen = await api.post(
             base + 'seen',
@@ -67,9 +86,9 @@ function Eligibility({ uid }: { uid: number }) {
             },
           )
           if (!current()) return
-          automatic.current = !!seen.data.data?.show
+          auto = !!seen.data.data?.show
         }
-        show(true)
+        show((prev) => (prev?.mode === 'live' ? prev : { mode: 'live', auto }))
       } catch {
         if (current()) timer = setTimeout(check, 60000)
       } finally {
@@ -87,9 +106,9 @@ function Eligibility({ uid }: { uid: number }) {
       document.removeEventListener('visibilitychange', focus)
     }
   }, [uid])
-  return visible ? (
+  return entry ? (
     <Suspense fallback={null}>
-      <Artwork uid={uid} auto={automatic.current} />
+      <Artwork key={entry.mode} uid={uid} auto={entry.auto} />
     </Suspense>
   ) : null
 }

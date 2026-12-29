@@ -683,8 +683,11 @@
       if (event.source !== parent || event.origin !== new URL(document.baseURI).origin || parent === window || initialized || event.data?.type !== 'annual:init') return;
       initialized = true;
       const REPORT_DATA = event.data.report;
+      const preview = REPORT_DATA.preview === true;
+      const previewLabel = REPORT_DATA.sample ? "提前体验 · 示例数据" : "提前体验";
+      const rewardLabel = preview ? "预览礼包" : "年度回馈";
       REPORT_DATA.rewardQuota = { currency: "¥", unit: "额度", amount: REPORT_DATA.amount,
-        kicker: "年度回馈额度", note: "年度心意已到账" };
+        kicker: rewardLabel + "额度", note: preview ? "提前体验，不计入余额" : "年度心意已到账" };
       const send = type => parent.postMessage({type}, '*');
       window.addEventListener('keydown', e => {
         if (e.key === 'Escape' && !posterDialog.open) send('annual:close');
@@ -1560,7 +1563,7 @@
 
           ctx.fillStyle = "rgba(206, 220, 245, 0.54)";
           ctx.font = `400 23px ${FONT_SANS}`;
-          ctx.fillText("年度回馈额度", padX + 66, giftRowY + 18);
+          ctx.fillText(rewardLabel + "额度", padX + 66, giftRowY + 18);
 
           ctx.fillStyle = "#f3d7a0";
           ctx.font = `650 40px ${FONT_MONO}`;
@@ -1673,7 +1676,7 @@
           });
           drawCinnabarSeal(groupLeft + titleW + gap, 104, sealW, sealH, POSTER_DATA.sealText);
 
-          const rewardLine = `年度回馈 ¥ ${POSTER_DATA.amount}  ·  年度消耗 ¥ ${POSTER_DATA.totalSpent}`;
+          const rewardLine = `${rewardLabel} ¥ ${POSTER_DATA.amount}  ·  年度消耗 ¥ ${POSTER_DATA.totalSpent}`;
           drawFloatingText(rewardLine, W * 0.5, 240, { maxWidth:970,
             font: `700 32px ${FONT_SERIF}`,
             fill: "#c2271f",
@@ -2091,7 +2094,7 @@
           const view = document.createElement("div");
           view.className = "cover-view";
           view.innerHTML = `
-            <div class="cover-year">2026 · ANNUAL RECAP</div>
+            <div class="cover-year">2026 · ${preview ? previewLabel : "ANNUAL RECAP"}</div>
             <h1 class="cover-title">年度回响</h1>
             <p class="cover-sub">穿越星海与无数段平行剧情，来拾起属于你的年度轨迹与专属礼盒。</p>
             <button id="start-btn" class="start-btn" type="button">开启年度报告</button>
@@ -2288,8 +2291,14 @@
             return;
           }
           setTimeout(() => {
-            if (!REPORT_DATA.claimed && gift.isConnected) gift.classList.add("floating");
+            if (receive.isConnected) gift.classList.add("floating");
           }, 880);
+          if (preview) {
+            caption.textContent = previewLabel + "，礼包不入账";
+            caption.hidden = false;
+            receive.onclick = reveal;
+            return;
+          }
           receive.onclick = () => {
             if (receive.disabled || REPORT_DATA.claimed) return;
             receive.disabled = true;
