@@ -259,6 +259,8 @@ export default function Artwork({ uid, auto }: { uid: number; auto: boolean }) {
         return
       }
       if (e.data?.type === 'annual:close') leave()
+      // A preview opened before launch must never post a claim, even after launch.
+      if (report?.preview) return
       if (e.data?.type !== 'annual:claim' || busy || !report || report.claimed)
         return
       const origin = frame

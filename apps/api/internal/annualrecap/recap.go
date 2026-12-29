@@ -68,19 +68,25 @@ func init() {
 	dbx.RegisterMigrations(dbx.Migration{Model: &Campaign{}, Name: "AnnualRecapCampaign"}, dbx.Migration{Model: &Snapshot{}, Name: "AnnualRecapSnapshot"}, dbx.Migration{Model: &Receipt{}, Name: "AnnualRecapClaim"})
 }
 
-type rates struct{ unit, rate decimal.Decimal }
+// A wallet unit is exactly one yuan in the 2026 recap, irrespective of site FX.
+// Keep the stored rate as a guard against mixing incompatible snapshots.
+const parityRate = "1"
+
+type rates struct{ unit decimal.Decimal }
 
 func (c Campaign) rates() (rates, error) {
-	u, e := decimal.NewFromString(c.Unit)
-	r, err := decimal.NewFromString(c.Rate)
-	if e != nil || err != nil || !u.IsPositive() || !r.IsPositive() {
-		return rates{}, errors.New("invalid annual CNY conversion")
+	if c.Rate != parityRate {
+		return rates{}, errors.New("annual recap requires a 1:1 wallet rate")
 	}
-	return rates{u, r.Mul(decimal.NewFromInt(100))}, nil
+	u, err := decimal.NewFromString(c.Unit)
+	if err != nil || !u.IsPositive() {
+		return rates{}, errors.New("invalid annual quota unit")
+	}
+	return rates{unit: u}, nil
 }
 
 func (r rates) fen(q int64) (int64, error) {
-	f := decimal.NewFromInt(q).Mul(r.rate).DivRound(r.unit, 0)
+	f := decimal.NewFromInt(q).Shift(2).DivRound(r.unit, 0)
 	if !f.BigInt().IsInt64() {
 		return 0, errors.New("annual spend overflow")
 	}
@@ -88,7 +94,7 @@ func (r rates) fen(q int64) (int64, error) {
 }
 
 func (r rates) quota(f int) (int, error) {
-	q, err := common.QuotaFromDecimalStrict(decimal.NewFromInt(int64(f)).Mul(r.unit).DivRound(r.rate, 0))
+	q, err := common.QuotaFromDecimalStrict(decimal.NewFromInt(int64(f)).Shift(-2).Mul(r.unit).Round(0))
 	back, e := r.fen(int64(q))
 	if err != nil || e != nil || q <= 0 || back != int64(f) {
 		return 0, errors.New("unrepresentable annual reward")
