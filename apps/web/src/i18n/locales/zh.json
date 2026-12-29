@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Annual recap": "年度回响",
+    "View annual recap": "查看年度回响",
+    "Unable to confirm. Please retry.": "暂时无法确认，请重试",
+    "Wallet limit reached. Try again after spending.": "余额已达上限，请消费后重试",
     "API calls spend your shared quota. Manage or revoke access in Keys.": "调用将消耗共享额度。可在密钥页管理或撤销授权。",
     "Advanced settings": "高级设置",
     "Allow API access": "允许调用 API",

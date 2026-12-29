@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { AnnualRecap } from '@/features/annual-recap'
 import { ConfigDrawer } from '@/components/config-drawer'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { NotificationPopover } from '@/components/notification-popover'
@@ -126,6 +127,7 @@ export function AppHeader({
                 <TopNav links={links} />
               </div>
             )}
+            <AnnualRecap />
             {showSearch && <Search />}
             {showNotifications && (
               <NotificationPopover

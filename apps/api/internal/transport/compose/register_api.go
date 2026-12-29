@@ -3,6 +3,7 @@ package compose
 import (
 	"net/http"
 
+	"github.com/QuantumNous/new-api/internal/annualrecap"
 	"github.com/QuantumNous/new-api/internal/billing"
 	"github.com/QuantumNous/new-api/internal/identity"
 	"github.com/QuantumNous/new-api/internal/identity/policy"
@@ -211,6 +212,12 @@ func SetApiRouter(router contract.Engine) {
 				selfRoute.POST("/2fa/enable", middleware.DisableCache(), identity.Enable2FA)
 				selfRoute.POST("/2fa/disable", middleware.DisableCache(), identity.Disable2FA)
 				selfRoute.POST("/2fa/backup_codes", middleware.DisableCache(), identity.RegenerateBackupCodes)
+
+				// Annual recap
+				selfRoute.GET("/annual-recap/status", middleware.DisableCache(), annualrecap.Status)
+				selfRoute.GET("/annual-recap/report", middleware.DisableCache(), annualrecap.Report)
+				selfRoute.POST("/annual-recap/seen", middleware.DisableCache(), annualrecap.Seen)
+				selfRoute.POST("/annual-recap/claim", middleware.DisableCache(), middleware.UserCriticalRateLimit("annual-recap"), annualrecap.Claim)
 
 				// Check-in routes
 				selfRoute.GET("/checkin", billing.GetCheckinStatus)

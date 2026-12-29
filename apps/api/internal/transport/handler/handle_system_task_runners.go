@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"github.com/QuantumNous/new-api/internal/annualrecap"
 	"github.com/QuantumNous/new-api/internal/ops"
 	taskcap "github.com/QuantumNous/new-api/internal/task"
 	taskdomain "github.com/QuantumNous/new-api/internal/task"
@@ -20,6 +21,7 @@ import (
 // instances and each run is recorded as one task row. Call this before
 // ops.StartSystemTaskRunner.
 func RegisterScheduledSystemTasks() {
+	ops.RegisterSystemTaskHandler(annualRecapHandler{})
 	ops.RegisterSystemTaskHandler(channelTestHandler{})
 	ops.RegisterSystemTaskHandler(modelUpdateHandler{})
 	ops.RegisterSystemTaskHandler(midjourneyPollHandler{})
@@ -185,4 +187,19 @@ func finishSystemTaskHandler(task *ops.SystemTask, runnerID string, status ops.S
 	if err := ops.FinishSystemTask(task.TaskID, runnerID, status, result, errorMessage); err != nil {
 		common.SysLog(fmt.Sprintf("system task %s failed to persist result: %v", task.TaskID, err))
 	}
+}
+
+type annualRecapHandler struct{}
+
+func (annualRecapHandler) Type() string            { return "annual_recap_2026" }
+func (annualRecapHandler) Enabled() bool           { return annualrecap.ShouldRun() }
+func (annualRecapHandler) Interval() time.Duration { return annualrecap.Interval() }
+func (annualRecapHandler) NewPayload() any         { return nil }
+func (annualRecapHandler) Run(ctx context.Context, t *ops.SystemTask, runner string) {
+	stats, err := annualrecap.Run(ctx)
+	status := ops.SystemTaskStatusSucceeded
+	if err != nil {
+		status = ops.SystemTaskStatusFailed
+	}
+	finishSystemTaskHandler(t, runner, status, stats, err)
 }
