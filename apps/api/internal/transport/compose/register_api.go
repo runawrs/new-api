@@ -139,12 +139,12 @@ func SetApiRouter(router contract.Engine) {
 		apiRouter.GET("/oauth/:provider", middleware.CriticalRateLimit(), middleware.DisableCache(), security.TryUserAuth(), handler.HandleOAuth)
 		apiRouter.GET("/ratio_config", middleware.CriticalRateLimit(), handler.GetRatioConfig)
 
-		apiRouter.POST("/stripe/webhook", anonymousRequestBodyLimit, billing.StripeWebhook)
-		apiRouter.POST("/creem/webhook", anonymousRequestBodyLimit, billing.CreemWebhook)
-		apiRouter.POST("/waffo/webhook", anonymousRequestBodyLimit, billing.WaffoWebhook)
+		apiRouter.POST("/stripe/webhook", middleware.PaymentWebhookBodyLimit, billing.StripeWebhook)
+		apiRouter.POST("/creem/webhook", middleware.PaymentWebhookBodyLimit, billing.CreemWebhook)
+		apiRouter.POST("/waffo/webhook", middleware.PaymentWebhookBodyLimit, billing.WaffoWebhook)
 		// :env separates test vs prod URLs so the operator can register each
 		// in Pancake's matching webhook slot; handler enforces env match.
-		apiRouter.POST("/waffo-pancake/webhook/:env", anonymousRequestBodyLimit, billing.WaffoPancakeWebhook)
+		apiRouter.POST("/waffo-pancake/webhook/:env", middleware.PaymentWebhookBodyLimit, billing.WaffoPancakeWebhook)
 
 		// Universal secure verification routes
 		apiRouter.POST("/verify", security.UserAuth(), middleware.CriticalRateLimit(), middleware.DisableCache(), identity.UniversalVerify)

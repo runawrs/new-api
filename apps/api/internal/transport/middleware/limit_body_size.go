@@ -47,3 +47,35 @@ func readAnonymousRequestBody(body io.Reader, maxBytes int64) ([]byte, error) {
 	}
 	return data, nil
 }
+
+// PaymentWebhookBodyLimit keeps a hard ceiling even if the general anonymous
+// limit is disabled. BodyReader would populate the entire replay cache first.
+func PaymentWebhookBodyLimit(c contract.Context) {
+	const hardLimit int64 = 1 << 20
+	limit := common.GetAnonymousRequestBodyLimitBytes()
+	if limit <= 0 || limit > hardLimit {
+		limit = hardLimit
+	}
+	if c.ContentLength() > limit {
+		c.AbortWithStatus(http.StatusRequestEntityTooLarge)
+		return
+	}
+	body := c.BodyStream()
+	if body == nil {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	payload, err := readAnonymousRequestBody(body, limit)
+	_ = body.Close()
+	if common.IsRequestBodyTooLargeError(err) {
+		c.AbortWithStatus(http.StatusRequestEntityTooLarge)
+		return
+	}
+	if err != nil {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	// Signature checks must see the original bytes, including whitespace.
+	c.ReplaceBody(payload)
+	c.Next()
+}
