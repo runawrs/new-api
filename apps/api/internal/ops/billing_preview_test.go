@@ -71,3 +71,28 @@ func TestBillingPreviewShanghaiPeakAndDaysOff(t *testing.T) {
 	assert.Equal(t, true, result["calendar_missing"])
 	assert.Equal(t, "谷价", result["tier"])
 }
+
+func TestFlashPreviewAtFiftyThousandQuotaPerUnit(t *testing.T) {
+	original := common.QuotaPerUnit
+	t.Cleanup(func() { common.QuotaPerUnit = original })
+	common.QuotaPerUnit = 50_000
+	in := billingPreview{
+		Expression: `deepseekPeak() ? tier("高峰", p * 1.2 + c * 4.8 + cr * 0.024) : tier("谷价", p * 0.6 + c * 2.4 + cr * 0.012)`,
+		Semantic: "openai", Input: 10000, Read: 8000, Output: 1000, GroupRatio: 1, Timezone: "Asia/Shanghai",
+	}
+	for _, tc := range []struct {
+		at   string
+		want int
+	}{
+		{"2027-01-04T10:00", 370},
+		{"2027-01-01T10:00", 185},
+		{"2027-01-09T10:00", 185},
+	} {
+		in.At = tc.at
+		result, err := in.evaluate()
+		require.NoError(t, err)
+		assert.Equal(t, 50_000.0, result["quota_per_unit"])
+		assert.Equal(t, tc.want, result["quota"])
+		assert.Equal(t, float64(tc.want)/50_000, result["usd"])
+	}
+}

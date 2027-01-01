@@ -100,6 +100,9 @@ func (in billingPreview) evaluate() (common.H, error) {
 		PricingTime: at, ExprString: in.Expression, ExprHash: price_expression.ExprHashString(in.Expression),
 		ExprVersion: price_expression.ExprVersion(in.Expression), GroupRatio: in.GroupRatio, QuotaPerUnit: common.QuotaPerUnit,
 	}
+	if snap.QuotaPerUnit <= 0 || math.IsNaN(snap.QuotaPerUnit) || math.IsInf(snap.QuotaPerUnit, 0) {
+		return nil, fmt.Errorf("invalid QuotaPerUnit")
+	}
 	result, err := price_expression.ComputeTieredQuotaWithRequest(snap, params, price_expression.RequestInput{
 		Headers: in.Headers, Body: []byte(in.Body),
 	})
@@ -111,7 +114,8 @@ func (in billingPreview) evaluate() (common.H, error) {
 	}
 	return common.H{
 		"tier": result.MatchedTier, "quota": result.ActualQuotaAfterGroup,
-		"usd": float64(result.ActualQuotaAfterGroup) / snap.QuotaPerUnit,
+		"usd":            float64(result.ActualQuotaAfterGroup) / snap.QuotaPerUnit,
+		"quota_per_unit": snap.QuotaPerUnit,
 		"rules": result.RequestRules, "calendar_missing": result.CalendarMissing,
 		"at": at.Format(time.RFC3339), "length": params.Len,
 	}, nil

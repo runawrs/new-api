@@ -276,7 +276,7 @@ export type ExtraTokenValues = Record<
   number
 >
 
-export function deepSeekFlashExpr(cnyPerUnit: number): string {
+export function deepSeekFlashExpr(cnyPerUnit = 1): string {
   if (!Number.isFinite(cnyPerUnit) || cnyPerUnit <= 0) {
     throw new Error('Invalid exchange rate')
   }

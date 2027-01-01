@@ -1343,19 +1343,27 @@ function PresetSection({ applyPreset }: PresetSectionProps) {
       <div className='space-y-1'>
         <div className='flex flex-wrap items-center gap-2'>
           <Badge variant='secondary'>DeepSeek Flash × 0.6</Badge>
-          {[rate, 1].filter((r, i, rows) => r > 0 && Number.isFinite(r) && rows.indexOf(r) === i).map((r) => (
+          <Button
+            type='button'
+            size='sm'
+            onClick={() => applyPreset({
+              key: 'deepseek-flash', label: 'DeepSeek Flash', expr: deepSeekFlashExpr(),
+            })}
+          >
+            {t('Keep original coefficients (1:1)')}
+          </Button>
+          {expanded && rate > 0 && Number.isFinite(rate) && rate !== 1 && (
             <Button
-              key={r}
               type='button'
               variant='outline'
               size='sm'
               onClick={() => applyPreset({
-                key: 'deepseek-flash', label: 'DeepSeek Flash', expr: deepSeekFlashExpr(r),
+                key: 'deepseek-flash-converted', label: 'DeepSeek Flash', expr: deepSeekFlashExpr(rate),
               })}
             >
-              {r === 1 ? t('Keep original coefficients (1:1)') : t('Convert at {{rate}} CNY per USD', { rate: r })}
+              {t('Convert at {{rate}} CNY per USD', { rate })}
             </Button>
-          ))}
+          )}
         </div>
         <p className='text-xs text-muted-foreground'>
           {t('Beijing time, Mon–Fri 09–12 and 14–18. Weekends and Chinese holidays are off-peak. Prices use the selected rate at insertion.')}
@@ -1410,6 +1418,7 @@ function CostEstimator({ effectiveExpr }: EstimatorProps) {
   const [result, setResult] = useState<{
     tier: string
     quota: number
+    quota_per_unit: number
     usd: number
     at: string
     length: number
@@ -1536,7 +1545,12 @@ function CostEstimator({ effectiveExpr }: EstimatorProps) {
         {error && <span className='text-destructive'>{error}</span>}
         {result && (
           <>
-            <span>{t('Estimated quota cost')}: {result.quota.toLocaleString()} (USD {result.usd})</span>
+            <span>{t('Estimated quota cost')}: {result.quota.toLocaleString()} Q (USD {result.usd})</span>
+            {result.quota_per_unit > 0 && (
+              <span className='text-xs text-muted-foreground'>
+                1 USD = {result.quota_per_unit.toLocaleString()} Q
+              </span>
+            )}
             {result.tier && <Badge variant='outline'>{t('Hit tier')}: {result.tier}</Badge>}
             <span className='text-xs text-muted-foreground'>{result.at} · len = {result.length}</span>
             {result.calendar_missing && <span className='text-destructive'>{t('Holiday calendar unavailable. Off-peak pricing applied.')}</span>}

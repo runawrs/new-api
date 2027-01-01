@@ -39,6 +39,13 @@ describe('visual price round trip', () => {
     }
   )
 
+  test('defaults to one site unit per yuan without a second conversion', () => {
+    assert.deepEqual(prices(deepSeekFlashExpr()), [
+      ['高峰', 1.2, 4.8, 0.024],
+      ['谷价', 0.6, 2.4, 0.012],
+    ])
+  })
+
   test('converts Flash prices once, keeping the calendar rule', () => {
     assert.deepEqual(prices(deepSeekFlashExpr(6)), [
       ['高峰', 0.2, 0.8, 0.004],
