@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -99,6 +99,10 @@ export function AliasRouteMemberDialog({
   const { t } = useTranslation()
   const pricingRef = useRef<ModelPricingEditorPanelHandle>(null)
   const [saving, setSaving] = useState(false)
+  const editData = useMemo(
+    () => toPricingData(member?.pricing, basePricing, member?.upstream_model),
+    [member, basePricing]
+  )
 
   const save = async () => {
     if (!member) return
@@ -115,7 +119,7 @@ export function AliasRouteMemberDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className='flex max-h-[92dvh] flex-col overflow-hidden rounded-lg max-sm:max-h-dvh max-sm:rounded-none sm:max-w-4xl'>
+      <DialogContent className='data-closed:invisible flex max-h-[92dvh] flex-col overflow-hidden rounded-lg max-sm:max-h-dvh max-sm:rounded-none sm:max-w-4xl'>
         <DialogHeader>
           <DialogTitle>
             {t('Scheduling Model')} · {t('Pricing')}
@@ -126,15 +130,13 @@ export function AliasRouteMemberDialog({
         </DialogHeader>
 
         <div className='min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1'>
-          <ModelPricingEditorPanel
-            ref={pricingRef}
-            editData={toPricingData(
-              member?.pricing,
-              basePricing,
-              member?.upstream_model || ''
-            )}
-            className='rounded-lg border'
-          />
+          {open && (
+            <ModelPricingEditorPanel
+              ref={pricingRef}
+              editData={editData}
+              className='rounded-lg border'
+            />
+          )}
         </div>
 
         <DialogFooter className='shrink-0'>

@@ -16,8 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
@@ -33,8 +35,8 @@ import type { Channel } from '@/features/channels/types'
 import { getVendors } from '@/features/models/api'
 import type { Vendor } from '@/features/models/types'
 import { getGroups } from '@/features/users/api'
+import { updateSystemOption } from '../api'
 import { useSystemOptions } from '../hooks/use-system-options'
-import { useUpdateOption } from '../hooks/use-update-option'
 
 import {
   AliasStatusDisabled,
@@ -163,15 +165,18 @@ export function AliasRouteDialog({
     useState<ModelRatioData | null>(null)
   const pricingRef = useRef<ModelPricingEditorPanelHandle>(null)
   const systemOptionsQuery = useSystemOptions()
-  const updateOption = useUpdateOption({ silent: true })
-  const pricingOptions = systemOptionsQuery.data?.data ?? []
-  const aliasPricingData = useMemo(
+  const queryClient = useQueryClient()
+  const pricingOptions = systemOptionsQuery.data?.success
+    ? systemOptionsQuery.data.data
+    : undefined
+  const pricingAlias = detail?.alias ?? alias ?? ''
+  const aliasPricingData = useMemo<ModelRatioData>(
     () =>
       aliasPricingDraft ??
-      (detail
-        ? readAliasPricingData(pricingOptions, detail.alias)
-        : { name: alias || '' }),
-    [aliasPricingDraft, detail, pricingOptions, alias],
+      (pricingOptions && pricingAlias
+        ? readAliasPricingData(pricingOptions, pricingAlias)
+        : { name: pricingAlias }),
+    [aliasPricingDraft, pricingOptions, pricingAlias],
   )
   const pricingSnapshot = useMemo<ModelPricingSnapshot>(() => {
     const base = detail?.base_pricing
@@ -445,23 +450,37 @@ export function AliasRouteDialog({
   }
 
   const save = async () => {
-    if (!detail) return
+    if (!detail || saving) return
+    if (aliasPricingDraft && !pricingOptions) {
+      toast.error(t('Failed to update setting'))
+      return
+    }
     setSaving(true)
+    let pricingChanged = false
     try {
-      const pricingData = aliasPricingData
       await saveAliasRoute(toConfig(detail))
       await saveAliasRouteMeta(detail.alias, toAliasMetaInput(meta))
-      for (const update of buildAliasPricingUpdates(
-        pricingOptions,
-        pricingData,
-      )) {
-        await updateOption.mutateAsync(update)
+      if (aliasPricingDraft && pricingOptions) {
+        const updates = buildAliasPricingUpdates(pricingOptions, aliasPricingDraft)
+        for (const update of updates) {
+          const result = await updateSystemOption(update)
+          if (!result.success) {
+            toast.error(result.message || t('Failed to update setting'))
+            return
+          }
+          pricingChanged = true
+        }
       }
-      await systemOptionsQuery.refetch()
       onSaved()
       onOpenChange(false)
+    } catch {
+      // The HTTP client already reports failed requests. Keep the draft for retry.
     } finally {
       setSaving(false)
+      // Refresh once, also after a partial save, without delaying dismissal.
+      if (pricingChanged) {
+        void queryClient.invalidateQueries({ queryKey: ['system-options'] })
+      }
     }
   }
 
@@ -522,7 +541,15 @@ export function AliasRouteDialog({
             pricingSnapshot={pricingSnapshot}
             pricingOverrides={pricingOverrides}
             rangeErrors={rangeErrors}
-            onOpenPricingEditor={() => setPricingEditorOpen(true)}
+            pricingLoading={systemOptionsQuery.isFetching}
+            onOpenPricingEditor={() => {
+              if (!pricingOptions) {
+                toast.error(t('Request failed'))
+                void systemOptionsQuery.refetch()
+                return
+              }
+              setPricingEditorOpen(true)
+            }}
             onAddOverride={() => setOverridePickerOpen(true)}
             onEditMemberPricing={(layerId, member) =>
               setMemberEditor({ layerId, member })
@@ -570,7 +597,7 @@ export function AliasRouteDialog({
                 onClick={() => void save()}
                 disabled={saving || !detail}
               >
-                {t('Save')}
+                {saving ? t('Saving...') : t('Save')}
               </Button>
             </>
           }

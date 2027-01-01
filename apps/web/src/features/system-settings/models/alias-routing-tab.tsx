@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -53,6 +53,7 @@ type AliasRoutingTabProps = {
     member: AliasRouteMemberDetail
   }>
   rangeErrors: Map<number, string>
+  pricingLoading: boolean
   onOpenPricingEditor: () => void
   onAddOverride: () => void
   onEditMemberPricing: (layerId: number, member: AliasRouteMemberDetail) => void
@@ -85,6 +86,7 @@ export function AliasRoutingTab({
   pricingSnapshot,
   pricingOverrides,
   rangeErrors,
+  pricingLoading,
   onOpenPricingEditor,
   onAddOverride,
   onEditMemberPricing,
@@ -101,6 +103,28 @@ export function AliasRoutingTab({
   const [routeKind, setRouteKind] = useState<'all' | 'range'>('all')
   const [memberDraft, setMemberDraft] = useState<Record<number, MemberDraft>>(
     {},
+  )
+
+  // Every row shares the same channel list, including when a pricing dialog closes.
+  const memberChannelOptions = useMemo(
+    () =>
+      channels.map((channel) => ({
+        value: String(channel.id),
+        label: channel.name,
+        description: `#${channel.id} · ${
+          channel.status === 1 ? t('Enabled') : t('Disabled')
+        }`,
+      })),
+    [channels, t],
+  )
+  const newMemberChannelOptions = useMemo(
+    () =>
+      channels.map((channel) => ({
+        value: String(channel.id),
+        label: `#${channel.id} ${channel.name}`,
+        description: `${channel.models.split(',').filter((model) => model.trim()).length} ${t('Models')} · ${channel.status === 1 ? t('Enabled') : t('Disabled')} · ${t('Priority')} ${channel.priority ?? 0} · ${t('Weight')} ${channel.weight ?? 100}`,
+      })),
+    [channels, t],
   )
 
   const layerLabel = (layer: AliasRouteLayerDetail) =>
@@ -140,9 +164,10 @@ export function AliasRoutingTab({
           type='button'
           size='sm'
           variant='outline'
+          disabled={pricingLoading}
           onClick={onOpenPricingEditor}
         >
-          {t('Pricing')}
+          {pricingLoading ? t('Loading...') : t('Pricing')}
         </Button>
       </div>
 
@@ -322,13 +347,7 @@ export function AliasRoutingTab({
                             <>
                               <div className='w-40 shrink-0 sm:w-48'>
                                 <ComboboxInput
-                                  options={channels.map((channel) => ({
-                                    value: String(channel.id),
-                                    label: channel.name,
-                                    description: `#${channel.id} · ${
-                                      channel.status === 1 ? t('Enabled') : t('Disabled')
-                                    }`,
-                                  }))}
+                                  options={memberChannelOptions}
                                   value={String(member.channel_id)}
                                   onValueChange={(value) => {
                                     const selected = channels.find(
@@ -416,11 +435,7 @@ export function AliasRoutingTab({
                 <div className='mt-2 flex flex-wrap items-center gap-2 border-t border-dashed pt-3'>
                   <div className='w-36 shrink-0 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1 sm:w-44'>
                     <ComboboxInput
-                      options={channels.map((channel) => ({
-                        value: String(channel.id),
-                        label: `#${channel.id} ${channel.name}`,
-                        description: `${channel.models.split(',').filter((model) => model.trim()).length} ${t('Models')} · ${channel.status === 1 ? t('Enabled') : t('Disabled')} · ${t('Priority')} ${channel.priority ?? 0} · ${t('Weight')} ${channel.weight ?? 100}`,
-                      }))}
+                      options={newMemberChannelOptions}
                       value={draft.channelId}
                       onValueChange={(value) =>
                         setDraft(layer.id, { channelId: value, model: '' })

@@ -150,7 +150,11 @@ export async function getAliasRoute(alias: string): Promise<AliasRouteDetail> {
 }
 
 export async function saveAliasRoute(config: AliasRouteConfig): Promise<void> {
-  await api.put(`/api/channel/alias_routes/${encodeURIComponent(config.alias)}`, config)
+  const res = await api.put(
+    `/api/channel/alias_routes/${encodeURIComponent(config.alias)}`,
+    config,
+  )
+  if (res.data.success === false) throw new Error(res.data.message)
 }
 
 export async function deleteAliasRoute(alias: string): Promise<void> {
@@ -183,8 +187,9 @@ export async function saveAliasRouteMeta(
   alias: string,
   meta: AliasRouteMetaInput,
 ): Promise<void> {
-  await api.put(
+  const res = await api.put(
     `/api/channel/alias_routes/${encodeURIComponent(alias)}/meta`,
     meta,
   )
+  if (res.data.success === false) throw new Error(res.data.message)
 }
