@@ -1,10 +1,13 @@
 package billing
 
 import (
+	"math"
 	"testing"
 
+	"github.com/QuantumNous/new-api/internal/billing/settlecore"
 	"github.com/QuantumNous/new-api/internal/common/dbx"
 	relaycommon "github.com/QuantumNous/new-api/internal/relay/common"
+	"github.com/QuantumNous/new-api/internal/transport/fiberadapter"
 	"github.com/stretchr/testify/require"
 )
 
@@ -97,4 +100,41 @@ func TestSubscriptionSettleNegativeDeltaRefunds(t *testing.T) {
 	require.NoError(t, dbx.DB.Raw("SELECT amount_used FROM user_subscriptions WHERE id = ?", 93).Scan(&used).Error)
 	require.Equal(t, int64(0), used)
 	require.Equal(t, 700, scanUserQuota(t))
+}
+
+func TestSubscriptionStrictMeteringAndFinalSettlement(t *testing.T) {
+	setupIdentityTestDB(t)
+	seedUser(t, 91, 700)
+	plan := seedSubscriptionKindPlan(t, 9310, SubscriptionKindTime, nil, nil, 100)
+	first := activeSubscriptionForKindTest(t, 91, plan)
+	second := activeSubscriptionForKindTest(t, 91, plan)
+	res, err := PreConsumeUserSubscription("first", 91, "default", "gpt-4o", 0, 90)
+	require.NoError(t, err)
+	require.Equal(t, first.Id, res.UserSubscriptionId)
+	info := &relaycommon.RelayInfo{
+		UserId: 91, IsPlayground: true, BillingSource: settlecore.BillingSourceSubscription,
+		SubscriptionId: first.Id, FinalPreConsumedQuota: 90,
+	}
+	require.Error(t, PostConsumeQuota(info, 20, 0, false))
+	require.NoError(t, dbx.DB.First(first, first.Id).Error)
+	require.Equal(t, int64(90), first.AmountUsed)
+	ctx, _ := fiberadapter.NewSyntheticContext(nil)
+	require.NoError(t, SettleBilling(ctx, info, 110))
+	require.Equal(t, int64(10), info.SubscriptionPostDelta)
+	require.Equal(t, int64(10), info.SubscriptionWalletOverflow)
+	require.Equal(t, 690, scanUserQuota(t))
+	res, err = PreConsumeUserSubscription("next", 91, "default", "gpt-4o", 0, 1)
+	require.NoError(t, err)
+	require.Equal(t, second.Id, res.UserSubscriptionId)
+}
+
+func TestUnlimitedSubscriptionDoesNotWrap(t *testing.T) {
+	setupIdentityTestDB(t)
+	sub := seedActiveUserSubscription(t, &UserSubscription{UserId: 91, AmountUsed: math.MaxInt64 - 2})
+	require.Error(t, PostConsumeUserSubscriptionDelta(sub.Id, 3))
+	overflow, err := PostConsumeUserSubscriptionDeltaCapped(sub.Id, 5)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), overflow)
+	require.NoError(t, dbx.DB.First(sub, sub.Id).Error)
+	require.Equal(t, int64(math.MaxInt64), sub.AmountUsed)
 }

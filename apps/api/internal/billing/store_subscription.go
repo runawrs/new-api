@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/internal/dbinfra"
 	"github.com/QuantumNous/new-api/internal/identity"
 	"github.com/QuantumNous/new-api/internal/usage"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -1805,11 +1806,8 @@ func PreConsumeUserSubscription(requestId string, userId int, usingGroup string,
 			// Gate the shared pool before touching the scoped row, so a
 			// skipped candidate cannot leave a phantom reservation behind.
 			usedBefore := sub.AmountUsed
-			if sub.AmountTotal > 0 {
-				remain := sub.AmountTotal - usedBefore
-				if remain < amount {
-					continue
-				}
+			if amount > subscriptionRemaining(sub.AmountTotal, usedBefore) {
+				continue
 			}
 			// Scoped candidates additionally reserve their entitlement inside
 			// this same transaction: one request for count measures, the
@@ -1837,7 +1835,7 @@ func PreConsumeUserSubscription(requestId string, userId int, usingGroup string,
 				}
 				rowUsedBefore := counter.Used
 				if measure == SubscriptionMeasureQuota {
-					if counter.Total > 0 && counter.Used+amount > counter.Total {
+					if amount > subscriptionRemaining(counter.Total, counter.Used) {
 						continue
 					}
 					counter.Used += amount
@@ -2086,6 +2084,15 @@ func CleanupSubscriptionPreConsumeRecords(olderThanSeconds int64) (int64, error)
 	return res.RowsAffected, res.Error
 }
 
+// Even an unlimited plan needs headroom in its signed bigint column.
+// Bound the delta before adding, including for already overdrawn rows.
+func subscriptionRemaining(total, used int64) int64 {
+	if total <= 0 {
+		total = math.MaxInt64
+	}
+	return max(total-max(used, 0), 0)
+}
+
 type SubscriptionPlanInfo struct {
 	PlanId    int
 	PlanTitle string
@@ -2141,51 +2148,40 @@ func postConsumeUserSubscriptionDeltaTx(tx *gorm.DB, userSubscriptionId int, del
 		First(&sub).Error; err != nil {
 		return err
 	}
-	newUsed := sub.AmountUsed + delta
-	if newUsed < 0 {
-		newUsed = 0
+	if delta > subscriptionRemaining(sub.AmountTotal, sub.AmountUsed) {
+		return fmt.Errorf("subscription used exceeds total, used=%d delta=%d total=%d", sub.AmountUsed, delta, sub.AmountTotal)
 	}
-	if sub.AmountTotal > 0 && newUsed > sub.AmountTotal {
-		return fmt.Errorf("subscription used exceeds total, used=%d total=%d", newUsed, sub.AmountTotal)
-	}
-	sub.AmountUsed = newUsed
+	sub.AmountUsed = max(max(sub.AmountUsed, 0)+delta, 0)
 	return tx.Save(&sub).Error
 }
 
-// PostConsumeUserSubscriptionDeltaCapped 消费订阅剩余额度,返回装不下的
-// 溢出部分(delta<=0 或未超限时为 0)。与严格版不同:交付完成后的结算
-// 必须入账订阅还能覆盖的部分,由调用方处置余额,而不是整笔补扣作废。
+// PostConsumeUserSubscriptionDeltaCapped returns the excess to charge to
+// the wallet after delivery. Reservations must continue to reject overruns.
 func PostConsumeUserSubscriptionDeltaCapped(userSubscriptionId int, delta int64) (int64, error) {
-	if userSubscriptionId <= 0 {
-		return 0, errors.New("invalid userSubscriptionId")
-	}
-	if delta <= 0 {
-		return 0, errors.New("delta must be positive")
+	if userSubscriptionId <= 0 || delta <= 0 {
+		return 0, errors.New("invalid subscription settlement")
 	}
 	var overflow int64
 	err := dbx.DB.Transaction(func(tx *gorm.DB) error {
 		var sub UserSubscription
-		if err := dbx.LockForUpdate(tx).
-			Where("id = ?", userSubscriptionId).
-			First(&sub).Error; err != nil {
+		if err := dbx.LockForUpdate(tx).First(&sub, userSubscriptionId).Error; err != nil {
 			return err
 		}
-		newUsed := sub.AmountUsed + delta
-		if sub.AmountTotal > 0 && newUsed > sub.AmountTotal {
-			overflow = newUsed - sub.AmountTotal
-			newUsed = sub.AmountTotal
-		}
-		sub.AmountUsed = newUsed
-		if err := tx.Save(&sub).Error; err != nil {
-			return err
-		}
-		return nil
+		overflow = settleSubscriptionUsage(sub.AmountTotal, &sub.AmountUsed, delta)
+		return tx.Save(&sub).Error
 	})
 	if err != nil {
 		return 0, err
 	}
 	return overflow, nil
 }
+
+func settleSubscriptionUsage(total int64, used *int64, delta int64) int64 {
+	applied := min(delta, subscriptionRemaining(total, *used))
+	*used = max(max(*used, 0)+applied, 0)
+	return delta - applied
+}
+
 func GetSubscriptionPlanInfoByUserSubscriptionId(userSubscriptionId int) (*SubscriptionPlanInfo, error) {
 	if userSubscriptionId <= 0 {
 		return nil, errors.New("invalid userSubscriptionId")

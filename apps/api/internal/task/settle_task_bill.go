@@ -10,15 +10,18 @@ import (
 	"github.com/QuantumNous/new-api/internal/usage"
 	"strings"
 
+	"github.com/QuantumNous/new-api/internal/billing"
 	"github.com/QuantumNous/new-api/internal/billing/settlecore"
 	ratio_setting "github.com/QuantumNous/new-api/internal/catalog/configure_ratio"
 	"github.com/QuantumNous/new-api/internal/common"
+	"github.com/QuantumNous/new-api/internal/common/dbx"
+	"github.com/QuantumNous/new-api/internal/common/quotacache"
 	"github.com/QuantumNous/new-api/internal/constant"
-	"github.com/QuantumNous/new-api/internal/dbinfra"
 	"github.com/QuantumNous/new-api/internal/logger"
 	relaycommon "github.com/QuantumNous/new-api/internal/relay/common"
 	"github.com/QuantumNous/new-api/internal/transport/contract"
 	"github.com/QuantumNous/new-api/internal/types"
+	"gorm.io/gorm"
 )
 
 // LogTaskConsumption 记录任务消费日志和统计信息（仅记录，不涉及实际扣费）。
@@ -44,6 +47,12 @@ func LogTaskConsumption(c contract.Context, info *relaycommon.RelayInfo) {
 	}
 	other := make(map[string]interface{})
 	other["is_task"] = true
+	if info.BillingSource == settlecore.BillingSourceSubscription {
+		other["billing_source"] = info.BillingSource
+		other["subscription_id"] = info.SubscriptionId
+		other["subscription_post_delta"] = info.SubscriptionPostDelta
+		other["wallet_quota_deducted"] = info.SubscriptionWalletOverflow
+	}
 	other["request_path"] = c.Path()
 	other["model_price"] = info.PriceData.ModelPrice
 	if info.PriceData.ModelRatio > 0 {
@@ -87,7 +96,44 @@ func taskIsSubscription(task *Task) bool {
 // taskAdjustFunding 调整任务的资金来源（钱包或订阅），delta > 0 表示扣费，delta < 0 表示退还。
 func taskAdjustFunding(task *Task, delta int) error {
 	if taskIsSubscription(task) {
-		return dbinfra.PostConsumeUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
+		data := task.PrivateData
+		if data.SubscriptionWalletOverflow < 0 || data.SubscriptionWalletOverflow > int64(task.Quota) {
+			return fmt.Errorf("invalid wallet share for task %s", task.TaskID)
+		}
+		var wallet int64
+		err := dbx.DB.Transaction(func(tx *gorm.DB) error {
+			var err error
+			wallet, err = billing.SettleTaskSubscriptionTx(tx, task.UserId, data.SubscriptionId,
+				data.SubscriptionCounterID, int64(delta), data.SubscriptionWalletOverflow)
+			if err != nil {
+				return err
+			}
+			data.SubscriptionWalletOverflow += wallet
+			if task.ID == 0 {
+				return nil
+			}
+			// Reject a stale worker's second adjustment and roll back both legs.
+			result := tx.Model(&Task{}).Where("id = ? AND user_id = ? AND quota = ?", task.ID, task.UserId, task.Quota).
+				Updates(map[string]any{"quota": task.Quota + delta, "private_data": data})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return fmt.Errorf("task %s billing state changed", task.TaskID)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		task.PrivateData = data
+		if wallet != 0 {
+			if err := quotacache.DecrUser(task.UserId, wallet); err != nil {
+				common.SysError(fmt.Sprintf("task %s wallet cache adjustment failed: %v", task.TaskID, err))
+				quotacache.InvalidateUser(task.UserId)
+			}
+		}
+		return nil
 	}
 	if delta > 0 {
 		return identity.DecreaseUserQuota(task.UserId, delta, false)
@@ -168,6 +214,7 @@ func RefundTaskQuota(ctx context.Context, task *Task, reason string) bool {
 		return true
 	}
 
+	previousOverflow := task.PrivateData.SubscriptionWalletOverflow
 	// 1. 退还资金来源（钱包或订阅）
 	if err := taskAdjustFunding(task, -quota); err != nil {
 		logger.LogWarn(ctx, fmt.Sprintf("退还资金来源失败 task %s: %s", task.TaskID, err.Error()))
@@ -185,6 +232,12 @@ func RefundTaskQuota(ctx context.Context, task *Task, reason string) bool {
 	other := TaskBillingOther(task)
 	other["task_id"] = task.TaskID
 	other["reason"] = reason
+	if taskIsSubscription(task) {
+		other["billing_source"] = settlecore.BillingSourceSubscription
+		other["subscription_id"] = task.PrivateData.SubscriptionId
+		other["subscription_post_delta"] = previousOverflow - int64(quota)
+		other["wallet_quota_deducted"] = -previousOverflow
+	}
 	usage.RecordTaskBillingLog(usage.RecordTaskBillingLogParams{
 		UserId:    task.UserId,
 		LogType:   usage.LogTypeRefund,
@@ -200,8 +253,10 @@ func RefundTaskQuota(ctx context.Context, task *Task, reason string) bool {
 	// 5. 资金退款完成后再清除持久化标记。
 	// 回写失败必须显式告警，避免漏掉潜在的重复退款风险。
 	task.Quota = 0
-	if err := task.UpdateQuota(); err != nil {
-		logger.LogError(ctx, fmt.Sprintf("退款成功但清除 task quota 失败 task %s: %s", task.TaskID, err.Error()))
+	if !taskIsSubscription(task) {
+		if err := task.UpdateQuota(); err != nil {
+			logger.LogError(ctx, fmt.Sprintf("退款成功但清除 task quota 失败 task %s: %s", task.TaskID, err.Error()))
+		}
 	}
 	return true
 }
@@ -231,6 +286,7 @@ func RecalculateTaskQuota(ctx context.Context, task *Task, actualQuota int, reas
 		reason,
 	))
 
+	previousOverflow := task.PrivateData.SubscriptionWalletOverflow
 	// 调整资金来源
 	if err := taskAdjustFunding(task, quotaDelta); err != nil {
 		logger.LogError(ctx, fmt.Sprintf("差额结算资金调整失败 task %s: %s", task.TaskID, err.Error()))
@@ -241,8 +297,10 @@ func RecalculateTaskQuota(ctx context.Context, task *Task, actualQuota int, reas
 	taskAdjustTokenQuota(ctx, task, quotaDelta)
 
 	task.Quota = actualQuota
-	if err := task.UpdateQuota(); err != nil {
-		logger.LogError(ctx, fmt.Sprintf("差额结算回写 quota 失败 task %s: %s", task.TaskID, err.Error()))
+	if !taskIsSubscription(task) {
+		if err := task.UpdateQuota(); err != nil {
+			logger.LogError(ctx, fmt.Sprintf("差额结算回写 quota 失败 task %s: %s", task.TaskID, err.Error()))
+		}
 	}
 
 	// 提交阶段已经累计过一次请求；结算阶段只调整最终用量。
@@ -262,6 +320,13 @@ func RecalculateTaskQuota(ctx context.Context, task *Task, actualQuota int, reas
 	other["task_id"] = task.TaskID
 	other["pre_consumed_quota"] = preConsumedQuota
 	other["actual_quota"] = actualQuota
+	if taskIsSubscription(task) {
+		wallet := task.PrivateData.SubscriptionWalletOverflow - previousOverflow
+		other["billing_source"] = settlecore.BillingSourceSubscription
+		other["subscription_id"] = task.PrivateData.SubscriptionId
+		other["subscription_post_delta"] = int64(quotaDelta) - wallet
+		other["wallet_quota_deducted"] = wallet
+	}
 	for _, clamp := range clamps {
 		AttachQuotaSaturationToOther(other, clamp)
 	}
