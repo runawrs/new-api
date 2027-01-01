@@ -41,7 +41,7 @@ type requestRulePatcher struct {
 func (p *requestRulePatcher) Visit(node *ast.Node) {
 	if identifier, ok := (*node).(*ast.IdentifierNode); ok {
 		switch identifier.Value {
-		case requestRuleTraceFunction, requestRuleTraceIntFunction:
+		case requestRuleTraceFunction, requestRuleTraceIntFunction, "_tier_base":
 			p.restrictedIdentifier = identifier.Value
 		}
 		return
@@ -100,7 +100,7 @@ func usesRequestProbe(node ast.Node) bool {
 			return false
 		}
 		switch identifier.Value {
-		case "param", "header", "hour", "minute", "weekday", "month", "day":
+		case "param", "header", "deepseekPeak", "hour", "minute", "weekday", "month", "day":
 			return true
 		default:
 			return false
@@ -136,9 +136,11 @@ var compileEnvPrototypeV1 = map[string]interface{}{
 	"fixed":      func(float64) float64 { return 0 },
 	"_trace":     func(int, bool, float64) float64 { return 1 },
 	"_trace_int": func(int, bool, int) int { return 1 },
+	"_tier_base": func(float64, int, bool) float64 { return 0 },
 	"header":     func(string) string { return "" },
 	"param":      func(string) interface{} { return nil },
 	"has":        func(interface{}, string) bool { return false },
+	"deepseekPeak": func() bool { return false },
 	"hour":       func(string) int { return 0 },
 	"minute":     func(string) int { return 0 },
 	"weekday":    func(string) int { return 0 },
@@ -188,7 +190,12 @@ func compileEntryFromCacheByHash(exprStr, hash string) (*cachedEntry, error) {
 
 	version, body := ParseExprVersion(exprStr)
 	patcher := &requestRulePatcher{}
-	prog, err := expr.Compile(body, expr.Env(getCompileEnv(version)), expr.Patch(patcher), expr.AsFloat64())
+	scopes := &tierScopes{
+		refs:  make(map[*ast.IdentifierNode]int),
+		bases: make(map[*ast.IdentifierNode]int),
+	}
+	prog, err := expr.Compile(body, expr.Env(getCompileEnv(version)),
+		expr.Patch(patcher), expr.Patch(scopes), expr.Patch(tierBasePatcher{scopes}), expr.AsFloat64())
 	if patcher.restrictedIdentifier != "" {
 		return nil, fmt.Errorf("expr compile error: identifier %q is reserved for internal use", patcher.restrictedIdentifier)
 	}
@@ -235,7 +242,7 @@ func extractUsedVars(prog *vm.Program) map[string]bool {
 	ast.Find(node, func(n ast.Node) bool {
 		if id, ok := n.(*ast.IdentifierNode); ok {
 			switch id.Value {
-			case requestRuleTraceFunction, requestRuleTraceIntFunction:
+			case requestRuleTraceFunction, requestRuleTraceIntFunction, "_tier_base":
 				return false
 			}
 			vars[id.Value] = true

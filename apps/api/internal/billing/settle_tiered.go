@@ -50,40 +50,7 @@ func BuildTieredTokenParams(usage *dto.Usage, isClaudeUsageSemantic bool, usedVa
 		inputLen = p + cr + cc5m + cc1h
 	}
 
-	if !isClaudeUsageSemantic {
-		if usedVars["cr"] {
-			p -= cr
-		}
-		if usedVars["cc"] {
-			p -= cc5m
-		}
-		if usedVars["cc1h"] {
-			p -= cc1h
-		}
-		if usedVars["img"] {
-			p -= img
-		}
-		if usedVars["ai"] {
-			p -= ai
-		}
-		if usedVars["img_o"] {
-			c -= imgO
-		}
-		if usedVars["ao"] {
-			c -= ao
-		}
-	}
-
-	// OpenAI cache-write usage reports unadjusted prefix counts, so cr + cc can
-	// exceed the prompt and drive the remainder negative. Clamp at zero.
-	if p < 0 {
-		p = 0
-	}
-	if c < 0 {
-		c = 0
-	}
-
-	return price_expression.TokenParams{
+	params := price_expression.TokenParams{
 		P:    p,
 		C:    c,
 		Len:  inputLen,
@@ -95,6 +62,12 @@ func BuildTieredTokenParams(usage *dto.Usage, isClaudeUsageSemantic bool, usedVa
 		AI:   ai,
 		AO:   ao,
 	}
+	if !isClaudeUsageSemantic {
+		return params.WithInclusiveTotals(usedVars)
+	}
+	params.P = max(0, p)
+	params.C = max(0, c)
+	return params
 }
 
 func refreshTieredBillingGroup(relayInfo *relaycommon.RelayInfo) (*price_expression.BillingSnapshot, error) {

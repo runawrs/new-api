@@ -323,11 +323,26 @@ func InjectTieredBillingInfo(other map[string]interface{}, relayInfo *relaycommo
 	}
 	other["billing_mode"] = snap.BillingMode
 	other["expr_b64"] = base64.StdEncoding.EncodeToString([]byte(snap.ExprString))
-	if result != nil {
-		other["matched_tier"] = result.MatchedTier
-		if len(result.RequestRules) > 0 {
-			other["request_rules"] = result.RequestRules
+	if !snap.PricingTime.IsZero() {
+		other["pricing_time"] = snap.PricingTime.Unix()
+	}
+	other["estimated_tier"] = snap.EstimatedTier
+	other["estimated_quota"] = snap.EstimatedQuotaAfterGroup
+	if result == nil {
+		other["billing_fallback"] = "preconsume"
+		if relayInfo.FinalPreConsumedQuota <= 0 {
+			other["billing_fallback"] = "estimate"
 		}
+		return
+	}
+	if result.CalendarMissing {
+		other["calendar_missing"] = true
+	}
+	other["crossed_tier"] = result.CrossedTier
+	other["expression_quota"] = result.ActualQuotaAfterGroup
+	other["matched_tier"] = result.MatchedTier
+	if len(result.RequestRules) > 0 {
+		other["request_rules"] = result.RequestRules
 	}
 }
 

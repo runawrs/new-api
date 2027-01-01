@@ -3,11 +3,13 @@ package price_expression
 import (
 	"crypto/sha256"
 	"fmt"
+	"time"
 
 	"github.com/QuantumNous/new-api/internal/common"
 )
 
 type RequestInput struct {
+	At      time.Time
 	Headers map[string]string
 	Body    []byte
 }
@@ -16,6 +18,7 @@ type RequestInput struct {
 // Fields beyond P and C are optional — when absent they default to 0,
 // which means cache-unaware expressions keep working unchanged.
 type TokenParams struct {
+	inclusive *TokenParams // Original inclusive totals for tier-local token pricing.
 	P    float64 // prompt tokens (text) — auto-excludes sub-categories priced separately
 	C    float64 // completion tokens (text) — auto-excludes sub-categories priced separately
 	Len  float64 // total input context length for tier conditions (non-Claude: raw prompt_tokens; Claude: text + cache read + cache creation)
@@ -37,6 +40,7 @@ type RequestRuleTrace struct {
 
 // TraceResult holds side-channel info captured while an expression runs.
 type TraceResult struct {
+	CalendarMissing bool `json:"calendar_missing,omitempty"`
 	MatchedTier  string             `json:"matched_tier"`
 	RequestRules []RequestRuleTrace `json:"request_rules,omitempty"`
 	Cost         float64            `json:"cost"`
@@ -47,6 +51,7 @@ type TraceResult struct {
 // auto-group retry and settlement. It is fully serializable and contains no
 // compiled program pointers.
 type BillingSnapshot struct {
+	PricingTime               time.Time `json:"pricing_time"`
 	BillingMode               string  `json:"billing_mode"`
 	ModelName                 string  `json:"model_name"`
 	ExprString                string  `json:"expr_string"`
@@ -63,6 +68,7 @@ type BillingSnapshot struct {
 
 // TieredResult holds everything needed after running tiered settlement.
 type TieredResult struct {
+	CalendarMissing bool `json:"calendar_missing,omitempty"`
 	ActualQuotaBeforeGroup float64            `json:"actual_quota_before_group"`
 	ActualQuotaAfterGroup  int                `json:"actual_quota_after_group"`
 	MatchedTier            string             `json:"matched_tier"`

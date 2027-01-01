@@ -178,7 +178,21 @@ Two option maps stored in the `options` DB table:
 
 Instances that configured tiered billing before the settings flattening persist these maps under the legacy top-level keys `ModelBillingMode` / `ModelBillingExpr`. `dbinfra.MigrateLegacyBillingOptions` copies them into the flattened keys at startup (master node, before the option map loads); models already present in a flattened map keep the newer value, and the legacy rows are kept so a rollback keeps working. The kept rows are a tradeoff, not a free lunch: a pre-flattening binary still bills from the stale legacy values, and pricing edits made during a rollback window are only imported for models missing from the flattened map — re-verify pricing in the editor after any rollback.
 
-Expressions are compiled on first use and cached by hash (`billingexpr.CompileFromCache()`); there is no server-side validation at option-write time.
+The option and alias editors validate expressions on save. The admin preview endpoint `POST /api/option/billing_preview` uses synthetic token totals, request parameters, headers, time and group ratio. It never debits a balance. Tool fees and response policies are applied separately during live billing.
+
+### DeepSeek Flash 峰谷模板
+
+`deepseekPeak()` 以收到请求的北京时间为准。周一至周五 09:00–12:00、14:00–18:00 为高峰，结束时刻不计入高峰。所有周末（包括调休上班）及国务院公布的放假区间全天为谷价。时钟函数在预扣、重试和结算中共享同一时刻。
+
+[DeepSeek 价格表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)中的 Flash 人民币单价乘 0.6 后，按 1:1 单位配置如下。
+
+```text
+deepseekPeak() ? tier("高峰", p * 1.2 + c * 4.8 + cr * 0.024) : tier("谷价", p * 0.6 + c * 2.4 + cr * 0.012)
+```
+
+若按美元结算，请选择编辑器的汇率折算模板。模板在插入时将以上六个数字分别除以站点每美元对应的人民币数。分组倍率会继续生效，精确六折应使用倍率 1。价格或汇率调整后需重新套用模板。原始 `hour()` 条件不会自动增加周末或节假日限制。
+
+`price_expression/peak.go` 内置 2026、2027 年放假表。国务院发布下一年度通知后需补充表和边界测试。未覆盖年份使用谷价，并在试算与日志标记 `calendar_missing` 。
 
 ### 3. Pre-consume (Quota Estimation)
 
@@ -189,7 +203,7 @@ When a request arrives and the model uses `tiered_expr` billing:
 2. Builds `RequestInput` (headers + body) for `param()` / `header()` functions
 3. Runs expression with estimated tokens: `RunExprWithRequest(expr, {P, C}, requestInput)`
 4. Converts output to quota: `rawCost / 1,000,000 * QuotaPerUnit`
-5. Creates `BillingSnapshot` and stores it on `RelayInfo`. Expression and request state stay frozen for settlement. An auto-group retry refreshes group-dependent fields from the selected group before the next upstream attempt. If a free initial group skipped pre-consume and the retry selects a paid group, the billing session is created before that attempt. If an existing session moves to a more expensive group, its reservation is raised to that group's estimate before sending; cheaper groups are refunded only after actual usage is settled.
+5. Creates `BillingSnapshot` and stores it on `RelayInfo`. Expression, pricing time and request state stay frozen for settlement. An auto-group retry refreshes group-dependent fields from the selected group before the next upstream attempt. If a free initial group skipped pre-consume and the retry selects a paid group, the billing session is created before that attempt. If an existing session moves to a more expensive group, its reservation is raised to that group's estimate before sending; cheaper groups are refunded only after actual usage is settled.
 
 ### 4. Settlement (Actual Billing)
 
@@ -212,6 +226,8 @@ After the upstream response returns with actual token usage:
 
 **Files**: `apps/api/internal/usage/compose_log_info.go`, `apps/web/src/features/usage-logs/`, `apps/web/src/features/pricing/lib/billing-expr.ts`
 
+If evaluation fails, `billing_fallback` identifies whether the reservation or the estimate was used. `expression_quota` records the calculated quota before tool fees and response adjustments. `pricing_time` is the request-time Unix timestamp.
+
 Backend: `InjectTieredBillingInfo()` adds `billing_mode`, `expr_b64` (base64 expression), `matched_tier`, and the structured `request_rules` trace list to the log's `other` JSON.
 
 Frontend: Detects `billing_mode === "tiered_expr"`, decodes `expr_b64`, parses tiers via shared `parseTiersFromExpr()`, and renders request multipliers from `request_rules` when present. Without log traces, it falls back to parsing the stored expression.
@@ -226,7 +242,7 @@ Different upstream APIs report `prompt_tokens` differently:
 - **OpenAI/GPT**: `prompt_tokens` = total (text + cache + image + audio)
 - **Claude**: `input_tokens` = text only (cache reported separately)
 
-The system normalizes `p` to mean "tokens not separately priced" by subtracting sub-categories **only when the expression references them**. This is determined by walking the compiled AST to find `IdentifierNode` references — zero runtime cost after first compilation (cached).
+The system normalizes `p` to mean "tokens not separately priced" by subtracting sub-categories **only when the expression references them**. For inclusive totals, each `tier()` body removes only its own separately priced categories and those shared outside the tiers. An explicit `cr * 0` makes reads free while an omitted term keeps them in the base. Claude input totals already exclude cache reads and writes.
 
 Example: `p * 2.5 + c * 15 + cr * 0.25`
 - Expression uses `cr` → cache read tokens subtracted from `p`

@@ -636,10 +636,10 @@ function buildContextTierPreviewRows(
     } else {
       parts.push(`${t('Input price')} $${tier.input_price ?? 0}`)
       parts.push(`${t('Output price')} $${tier.output_price ?? 0}`)
-      if (tier.cache_price) {
+      if (tier.cache_price != null) {
         parts.push(`${t('Cache read price')} $${tier.cache_price}`)
       }
-      if (tier.cache_write_price) {
+      if (tier.cache_write_price != null) {
         parts.push(`${t('Cache write price')} $${tier.cache_write_price}`)
       }
     }

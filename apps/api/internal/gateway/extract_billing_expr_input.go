@@ -46,6 +46,7 @@ func readIncomingBillingExprBody(c contract.Context) ([]byte, error) {
 
 func cloneRequestInput(src price_expression.RequestInput) price_expression.RequestInput {
 	input := price_expression.RequestInput{
+		At:      src.At,
 		Headers: cloneStringMap(src.Headers),
 	}
 	if len(src.Body) > 0 {

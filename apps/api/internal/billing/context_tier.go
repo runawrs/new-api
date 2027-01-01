@@ -29,8 +29,8 @@ type ContextTier struct {
 	MaxContext      int64   `json:"max_context"` // 0 means "no upper bound" (catch-all, must be last)
 	InputPrice      float64 `json:"input_price"`
 	OutputPrice     float64 `json:"output_price"`
-	CachePrice      float64 `json:"cache_price,omitempty"`
-	CacheWritePrice float64 `json:"cache_write_price,omitempty"`
+	CachePrice      *float64 `json:"cache_price,omitempty"`
+	CacheWritePrice *float64 `json:"cache_write_price,omitempty"`
 }
 
 // ContextTierConfig is the persisted shape (model -> JSON).
@@ -192,7 +192,12 @@ func ContextTiersToExpr(raw string) (string, error) {
 	prices := make([][]float64, len(tiers))
 	for i, t := range tiers {
 		bounds[i] = t.MaxContext
-		prices[i] = []float64{t.InputPrice, t.OutputPrice, t.CachePrice, t.CacheWritePrice}
+		prices[i] = []float64{t.InputPrice, t.OutputPrice}
+		for _, price := range []*float64{t.CachePrice, t.CacheWritePrice} {
+			if price != nil {
+				prices[i] = append(prices[i], *price)
+			}
+		}
 	}
 	if err := validateTierBounds(bounds, prices); err != nil {
 		return "", err
@@ -204,8 +209,8 @@ func ContextTiersToExpr(raw string) (string, error) {
 		if name == "" {
 			name = "tier"
 		}
-		// Build price expression terms (only non-zero prices are emitted so the
-		// token-param normaliser only subtracts categories we actually charge).
+		// Missing cache terms inherit the input price on inclusive usage.
+		// Explicit zeros must still remove the corresponding tokens from p.
 		var terms []string
 		if t.InputPrice != 0 {
 			terms = append(terms, fmt.Sprintf("p * %g", t.InputPrice))
@@ -213,11 +218,11 @@ func ContextTiersToExpr(raw string) (string, error) {
 		if t.OutputPrice != 0 {
 			terms = append(terms, fmt.Sprintf("c * %g", t.OutputPrice))
 		}
-		if t.CachePrice != 0 {
-			terms = append(terms, fmt.Sprintf("cr * %g", t.CachePrice))
+		if t.CachePrice != nil {
+			terms = append(terms, fmt.Sprintf("cr * %g", *t.CachePrice))
 		}
-		if t.CacheWritePrice != 0 {
-			terms = append(terms, fmt.Sprintf("cc * %g", t.CacheWritePrice))
+		if t.CacheWritePrice != nil {
+			terms = append(terms, fmt.Sprintf("cc * %g", *t.CacheWritePrice))
 		}
 		if len(terms) == 0 {
 			terms = append(terms, "0")

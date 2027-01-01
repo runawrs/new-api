@@ -37,7 +37,7 @@ import { PriceInput } from './model-pricing-inputs'
 
 /**
  * One editable interval row. `maxContext === ''` marks the catch-all row
- * (stored as max_context 0). Prices are draft strings; blank means 0.
+ * (stored as max_context 0). Blank cache prices inherit base pricing. Explicit zero means free.
  */
 type ContextTierRow = {
   /** Stable identity: rows are inserted/removed by position, and controlled
@@ -163,10 +163,10 @@ function serializeRows(rows: ContextTierRow[], kind: 'per_token' | 'per_call') {
         max_context: maxContext,
         input_price: Number(row.inputPrice) || 0,
         output_price: Number(row.outputPrice) || 0,
-        ...(Number(row.cachePrice)
+        ...(row.cachePrice.trim() !== ''
           ? { cache_price: Number(row.cachePrice) }
           : {}),
-        ...(Number(row.cacheWritePrice)
+        ...(row.cacheWritePrice.trim() !== ''
           ? { cache_write_price: Number(row.cacheWritePrice) }
           : {}),
       }

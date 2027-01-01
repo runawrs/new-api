@@ -29,6 +29,7 @@ export type TierConditionInput = {
 }
 
 export type VisualTier = {
+  timeCondition?: string
   label: string
   conditions: TierConditionInput[]
   input_unit_cost: number
@@ -53,7 +54,7 @@ export function getTierCacheMode(
 ): CacheMode {
   if (tier?.cache_mode === CACHE_MODE_TIMED) return CACHE_MODE_TIMED
   if (tier?.cache_mode === CACHE_MODE_GENERIC) return CACHE_MODE_GENERIC
-  return Number(tier?.cache_create_1h_unit_cost) > 0
+  return tier?.cache_create_1h_unit_cost != null
     ? CACHE_MODE_TIMED
     : CACHE_MODE_GENERIC
 }
@@ -68,13 +69,6 @@ export function normalizeVisualTier(
     cache_mode: getTierCacheMode(tier),
     conditions: Array.isArray(tier.conditions) ? tier.conditions : [],
     ...tier,
-    cache_read_unit_cost: Number(tier.cache_read_unit_cost) || 0,
-    cache_create_unit_cost: Number(tier.cache_create_unit_cost) || 0,
-    cache_create_1h_unit_cost: Number(tier.cache_create_1h_unit_cost) || 0,
-    image_unit_cost: Number(tier.image_unit_cost) || 0,
-    image_output_unit_cost: Number(tier.image_output_unit_cost) || 0,
-    audio_input_unit_cost: Number(tier.audio_input_unit_cost) || 0,
-    audio_output_unit_cost: Number(tier.audio_output_unit_cost) || 0,
   }
 }
 
@@ -120,7 +114,7 @@ function buildTierBodyExpr(tier: VisualTier): string {
   parts.push(`c * ${oc}`)
   for (const cv of BILLING_CACHE_VAR_MAP) {
     const v = Number((tier as Record<string, unknown>)[cv.field]) || 0
-    if (v !== 0) parts.push(`${cv.exprVar} * ${v}`)
+    if (tier[cv.field] != null) parts.push(`${cv.exprVar} * ${v}`)
   }
   return parts.join(' + ')
 }
@@ -136,8 +130,8 @@ export function generateExprFromVisualConfig(
   if (tiers.length === 1) {
     const tier = tiers[0]
     const label = tier.label || 'default'
-    const body = `tier("${label}", ${buildTierBodyExpr(tier)})`
-    const cond = buildConditionStr(tier.conditions)
+    const body = `tier(${JSON.stringify(label)}, ${buildTierBodyExpr(tier)})`
+    const cond = tier.timeCondition || buildConditionStr(tier.conditions)
     if (cond) {
       return `${cond} ? ${body} : p * 0 + c * 0`
     }
@@ -148,8 +142,8 @@ export function generateExprFromVisualConfig(
   for (let i = 0; i < tiers.length; i++) {
     const tier = tiers[i]
     const label = tier.label || `tier_${i + 1}`
-    const body = `tier("${label}", ${buildTierBodyExpr(tier)})`
-    const cond = buildConditionStr(tier.conditions)
+    const body = `tier(${JSON.stringify(label)}, ${buildTierBodyExpr(tier)})`
+    const cond = tier.timeCondition || buildConditionStr(tier.conditions)
 
     if (i < tiers.length - 1 && cond) {
       parts.push(`${cond} ? ${body}`)
@@ -167,7 +161,39 @@ export function tryParseVisualConfig(
   try {
     let body = exprStr
     const versionMatch = body.match(/^v\d+:([\s\S]*)$/)
-    if (versionMatch) body = versionMatch[1]
+    if (versionMatch) return null
+    // Keep the entire time predicate verbatim. The token-condition UI cannot
+    // model OR groups, but both leaf prices can still be edited losslessly.
+    const q = body.indexOf('?')
+    if (q > 0 && body.lastIndexOf('?') === q) {
+      const predicate = body.slice(0, q).trim()
+      const timeOnly = predicate.replace(
+        /\b(?:hour|minute|weekday|day|month)\("[A-Za-z0-9_+/-]*"\)|\bdeepseekPeak\(\)/g,
+        '0'
+      )
+      const parts = body.slice(q + 1).split(/\s*:\s*(?=tier\(")/)
+      if (
+        timeOnly !== predicate &&
+        /^[\s\d()!<>=&|]+$/.test(timeOnly) &&
+        parts.length === 2 &&
+        parts.every((part) => part.trim().startsWith('tier("'))
+      ) {
+        const first = tryParseVisualConfig(parts[0].trim())
+        const last = tryParseVisualConfig(parts[1].trim())
+        if (first?.tiers.length === 1 && last?.tiers.length === 1) {
+          const config = {
+            tiers: [
+              { ...first.tiers[0], timeCondition: predicate },
+              last.tiers[0],
+            ],
+          }
+          if (generateExprFromVisualConfig(config).replace(/\s+/g, '') === body.replace(/\s+/g, '')) {
+            return config
+          }
+        }
+        return null
+      }
+    }
     const cacheVarNames = BILLING_CACHE_VAR_MAP.map((cv) => cv.exprVar)
     const optCacheStr = cacheVarNames
       .map((v) => `(?:\\s*\\+\\s*${v}\\s*\\*\\s*([\\d.eE+-]+))?`)
@@ -244,81 +270,20 @@ export function tryParseVisualConfig(
 }
 
 // ---------------------------------------------------------------------------
-// Local cost evaluator (for the estimator preview)
-// ---------------------------------------------------------------------------
-
-const ESTIMATOR_VARS = [
-  { var: 'cr', stateKey: 'cacheReadTokens' },
-  { var: 'cc', stateKey: 'cacheCreateTokens' },
-  { var: 'cc1h', stateKey: 'cacheCreate1hTokens' },
-  { var: 'img', stateKey: 'imageTokens' },
-  { var: 'img_o', stateKey: 'imageOutputTokens' },
-  { var: 'ai', stateKey: 'audioInputTokens' },
-  { var: 'ao', stateKey: 'audioOutputTokens' },
-] as const
-
+// Preview uses the server VM, which also handles request rules and time zones.
 export type ExtraTokenValues = Record<
-  (typeof ESTIMATOR_VARS)[number]['stateKey'],
+  'cr' | 'cc' | 'cc1h' | 'img' | 'img_o' | 'ai' | 'ao',
   number
 >
 
-export type EvalResult = {
-  cost: number
-  matchedTier: string
-  error: string | null
-}
-
-export function evalExprLocally(
-  exprStr: string,
-  promptTokens: number,
-  completionTokens: number,
-  extraTokenValues: ExtraTokenValues
-): EvalResult {
-  try {
-    if (!exprStr || !exprStr.trim()) {
-      return { cost: 0, matchedTier: '', error: null }
-    }
-    let matchedTier = ''
-    const tierFn = (name: string, value: number) => {
-      matchedTier = name
-      return value
-    }
-    const cacheReadTokens = extraTokenValues.cacheReadTokens || 0
-    const cacheCreateTokens = extraTokenValues.cacheCreateTokens || 0
-    const cacheCreate1hTokens = extraTokenValues.cacheCreate1hTokens || 0
-    const len =
-      promptTokens + cacheReadTokens + cacheCreateTokens + cacheCreate1hTokens
-    const env: Record<string, unknown> = {
-      p: promptTokens,
-      c: completionTokens,
-      len,
-      tier: tierFn,
-      // Match backend fixed(usd): return on the same $/1M-token scale used by
-      // token terms so the estimator can display the expression's raw cost.
-      fixed: (amount: number) => amount * 1_000_000,
-      max: Math.max,
-      min: Math.min,
-      abs: Math.abs,
-      ceil: Math.ceil,
-      floor: Math.floor,
-    }
-    for (const field of ESTIMATOR_VARS) {
-      env[field.var] = extraTokenValues[field.stateKey] || 0
-    }
-    const fn = new Function(
-      ...Object.keys(env),
-      `"use strict"; return (${exprStr});`
-    )
-    const cost = Number(fn(...Object.values(env))) || 0
-    return { cost, matchedTier, error: null }
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    return { cost: 0, matchedTier: '', error: message }
+export function deepSeekFlashExpr(cnyPerUnit: number): string {
+  if (!Number.isFinite(cnyPerUnit) || cnyPerUnit <= 0) {
+    throw new Error('Invalid exchange rate')
   }
-}
-
-export function exprUsesExtraVars(exprStr: string): boolean {
-  if (!exprStr) return false
-  const varNames = ESTIMATOR_VARS.map((f) => f.var).join('|')
-  return new RegExp(`\\b(${varNames})\\b`).test(exprStr)
+  const price = (cny: number) => Number((cny / cnyPerUnit).toPrecision(15))
+  return (
+    'deepseekPeak() ? ' +
+    `tier("高峰", p * ${price(1.2)} + c * ${price(4.8)} + cr * ${price(0.024)}) : ` +
+    `tier("谷价", p * ${price(0.6)} + c * ${price(2.4)} + cr * ${price(0.012)})`
+  )
 }

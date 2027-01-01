@@ -337,6 +337,7 @@ func SetApiRouter(router contract.Engine) {
 		{
 			optionRoute.GET("/", ops.GetOptions)
 			optionRoute.PUT("/", ops.UpdateOption)
+			optionRoute.POST("/billing_preview", ops.PreviewBillingExpression)
 			optionRoute.POST("/payment_compliance", billing.ConfirmPaymentCompliance)
 			optionRoute.GET("/channel_affinity_cache", handler.GetChannelAffinityCacheStats)
 			optionRoute.GET("/smtp_pool_status", handler.GetSMTPPoolStatus)

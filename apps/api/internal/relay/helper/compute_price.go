@@ -14,6 +14,7 @@ import (
 	hosttypes "github.com/QuantumNous/new-api/internal/types"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"strings"
+	"time"
 )
 
 func modelPriceNotConfiguredError(modelName string, userId int) error {
@@ -69,6 +70,9 @@ func HandleGroupRatio(ctx contract.Context, relayInfo *relaycommon.RelayInfo) ho
 }
 
 func ModelPriceHelper(c contract.Context, info *relaycommon.RelayInfo, promptTokens int, meta *types.TokenCountMeta) (hosttypes.PriceData, error) {
+	// A retry can move from a tiered alias member to a flat or ratio price.
+	// Only the newly selected member may install a settlement snapshot.
+	info.TieredBillingSnapshot = nil
 	if info.RoutePricingId > 0 {
 		if pricing, ok := catalogpkg.GetAliasRoutePricing(info.RoutePricingId); ok {
 			return modelPriceHelperWithRoutePricing(c, info, promptTokens, meta, pricing)
@@ -219,7 +223,7 @@ func modelPriceHelperWithRoutePricing(c contract.Context, info *relaycommon.Rela
 			}
 		case billing.BillingModeContextTierPerCall:
 			var err error
-			expr, err = billing.ContextTiersToExpr(pricing.BillingContextTierPerCall)
+			expr, err = billing.ContextCallTiersToExpr(pricing.BillingContextTierPerCall)
 			if err != nil {
 				return hosttypes.PriceData{}, err
 			}
@@ -413,6 +417,13 @@ func modelPriceHelperTieredWithContract(c contract.Context, info *relaycommon.Re
 		return hosttypes.PriceData{}, err
 	}
 
+	if requestInput.At.IsZero() {
+		requestInput.At = info.StartTime
+		if requestInput.At.IsZero() {
+			requestInput.At = time.Now()
+		}
+	}
+
 	rawCost, trace, err := price_expression.RunExprWithRequest(exprStr, price_expression.TokenParams{
 		P:   float64(promptTokens),
 		C:   float64(estimatedCompletionTokens),
@@ -420,6 +431,10 @@ func modelPriceHelperTieredWithContract(c contract.Context, info *relaycommon.Re
 	}, requestInput)
 	if err != nil {
 		return hosttypes.PriceData{}, fmt.Errorf("model %s tiered expr run failed: %w", info.OriginModelName, err)
+	}
+
+	if trace.CalendarMissing {
+		logger.LogWarn(c.Context(), "DeepSeek holiday calendar missing for pricing year, applying off-peak price")
 	}
 
 	// Expression coefficients are $/1M tokens prices; convert to quota the same way per-call billing does.
@@ -439,6 +454,7 @@ func modelPriceHelperTieredWithContract(c contract.Context, info *relaycommon.Re
 
 	exprHash := price_expression.ExprHashString(exprStr)
 	snapshot := &price_expression.BillingSnapshot{
+		PricingTime:               requestInput.At,
 		BillingMode:               mode,
 		ModelName:                 info.OriginModelName,
 		ExprString:                exprStr,

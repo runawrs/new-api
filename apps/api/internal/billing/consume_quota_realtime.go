@@ -168,18 +168,24 @@ func PreWssConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInfo, 
 	return nil
 }
 
+func settleRealtimeUsage(info *relaycommon.RelayInfo, usage *dto.RealtimeUsage) (bool, int, *price_expression.TieredResult) {
+	if info.TieredBillingSnapshot == nil {
+		return false, 0, nil
+	}
+	tokens := &dto.Usage{
+		PromptTokens:           usage.InputTokens,
+		CompletionTokens:       usage.OutputTokens,
+		PromptTokensDetails:    usage.InputTokenDetails,
+		CompletionTokenDetails: usage.OutputTokenDetails,
+	}
+	vars := price_expression.UsedVars(info.TieredBillingSnapshot.ExprString)
+	return TryTieredSettle(info, BuildTieredTokenParams(tokens, false, vars))
+}
+
 func PostWssConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInfo, modelName string,
 	usage *dto.RealtimeUsage, extraContent string) {
 
-	var tieredResult *price_expression.TieredResult
-	tieredOk, tieredQuota, tieredRes := TryTieredSettle(relayInfo, price_expression.TokenParams{
-		P:   float64(usage.InputTokens),
-		C:   float64(usage.OutputTokens),
-		Len: float64(usage.InputTokens),
-	})
-	if tieredOk {
-		tieredResult = tieredRes
-	}
+	tieredOk, tieredQuota, tieredResult := settleRealtimeUsage(relayInfo, usage)
 
 	useTimeSeconds := time.Now().Unix() - relayInfo.StartTime.Unix()
 	textInputTokens := usage.InputTokenDetails.TextTokens
@@ -255,7 +261,7 @@ func PostWssConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInfo,
 	}
 	other := usagedomain.GenerateWssOtherInfo(ctx, relayInfo, usage, modelRatio, groupRatio,
 		completionRatio.InexactFloat64(), audioRatio.InexactFloat64(), audioCompletionRatio.InexactFloat64(), modelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
-	if tieredResult != nil {
+	if tieredOk {
 		usagedomain.InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
 	if settlementErr != nil {
@@ -383,7 +389,7 @@ func PostAudioConsumeQuota(ctx contract.Context, relayInfo *relaycommon.RelayInf
 	}
 	other := usagedomain.GenerateAudioOtherInfo(ctx, relayInfo, usage, modelRatio, groupRatio,
 		completionRatio.InexactFloat64(), audioRatio.InexactFloat64(), audioCompletionRatio.InexactFloat64(), modelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
-	if tieredResult != nil {
+	if tieredOk {
 		usagedomain.InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
 	if settlementErr != nil {
