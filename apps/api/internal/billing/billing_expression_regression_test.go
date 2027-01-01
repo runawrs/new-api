@@ -27,6 +27,15 @@ func TestTierLocalInclusivePricing(t *testing.T) {
 	}
 }
 
+func TestAdditiveTierTermsKeepSharedExclusions(t *testing.T) {
+	expr := `tier("base", p * 2) + tier("cached", cr * 1)`
+	u := &dto.Usage{PromptTokens: 1000, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 200}}
+	params := BuildTieredTokenParams(u, false, price_expression.UsedVars(expr))
+	got, _, err := price_expression.RunExpr(expr, params)
+	require.NoError(t, err)
+	assert.Equal(t, 1800.0, got)
+}
+
 func TestTieredWSSPricesAudioAndCacheOnce(t *testing.T) {
 	expr := `len <= 100 ? tier("short", p * 2 + c * 4 + cr * 1 + ai * 6 + ao * 8) : tier("long", p * 2 + c * 4)`
 	info := &relaycommon.RelayInfo{TieredBillingSnapshot: &price_expression.BillingSnapshot{

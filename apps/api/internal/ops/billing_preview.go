@@ -69,12 +69,12 @@ func (in billingPreview) evaluate() (common.H, error) {
 			return nil, err
 		}
 	}
-	at := time.Now()
+	loc, err := time.LoadLocation(in.Timezone)
+	if err != nil {
+		return nil, err
+	}
+	at := time.Now().In(loc)
 	if in.At != "" {
-		loc, err := time.LoadLocation(in.Timezone)
-		if err != nil {
-			return nil, err
-		}
 		at, err = time.ParseInLocation("2006-01-02T15:04", in.At, loc)
 		if err != nil {
 			return nil, err

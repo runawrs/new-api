@@ -647,7 +647,7 @@ function VisualTierCard({
           variant='ghost'
           size='icon'
           onClick={onRemove}
-          disabled={total <= 1 || (index === total - 1 && total === 2 && !tier.conditions.length)}
+          disabled={total <= 1 || index === total - 1}
           aria-label={t('Remove tier')}
         >
           <Trash2 className='text-destructive h-4 w-4' />
@@ -1722,9 +1722,14 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
   // ladder with `fixed()` prices) must start in raw mode, otherwise the
   // first render emits the empty default expression and the propagation
   // effect overwrites the stored expression before initialization finishes.
+  const canUseVisualRules = useMemo(() => {
+    const groups = tryParseRequestRuleExpr(currentRequestRuleExpr)
+    return groups != null && buildRequestRuleExpr(groups) === currentRequestRuleExpr
+  }, [currentRequestRuleExpr])
   const [editorMode, setEditorMode] = useState<EditorMode>(() =>
-    (currentExpr && !tryParseVisualConfig(currentExpr)) ||
-    !tryParseRequestRuleExpr(currentRequestRuleExpr) ? 'raw' : 'visual'
+    (currentExpr && !tryParseVisualConfig(currentExpr)) || !canUseVisualRules
+      ? 'raw'
+      : 'visual'
   )
   const [visualConfig, setVisualConfig] = useState<VisualConfig | null>(() =>
     tryParseVisualConfig(currentExpr)
@@ -1741,7 +1746,7 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
     if (initRef.current) return
     initRef.current = true
     const parsedConfig = tryParseVisualConfig(currentExpr)
-    if (parsedConfig && tryParseRequestRuleExpr(currentRequestRuleExpr)) {
+    if (parsedConfig && canUseVisualRules) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setVisualConfig(parsedConfig)
       setEditorMode('visual')
@@ -1755,16 +1760,11 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
       combineBillingExpr(currentExpr || '', currentRequestRuleExpr || '')
     )
     setRequestRuleGroups(tryParseRequestRuleExpr(currentRequestRuleExpr) || [])
-  }, [currentExpr, currentRequestRuleExpr])
+  }, [currentExpr, currentRequestRuleExpr, canUseVisualRules])
 
   useEffect(() => {
     initRef.current = false
   }, [modelName])
-
-  const canUseVisualRules = useMemo(() => {
-    if (!currentRequestRuleExpr) return true
-    return tryParseRequestRuleExpr(currentRequestRuleExpr) !== null
-  }, [currentRequestRuleExpr])
 
   const effectiveExpr = useMemo(() => {
     if (editorMode === 'visual') {
@@ -1814,7 +1814,10 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
           splitBillingExprAndRequestRules(rawExpr)
         const parsed = tryParseVisualConfig(billingExpr)
         const parsedGroups = tryParseRequestRuleExpr(ruleStr)
-        if ((!parsed && billingExpr.trim()) || (ruleStr && (!parsedGroups || buildRequestRuleExpr(parsedGroups) !== ruleStr))) {
+        if (
+          (!parsed && billingExpr.trim()) ||
+          (ruleStr && (!parsedGroups || buildRequestRuleExpr(parsedGroups) !== ruleStr))
+        ) {
           toast.error(t('This expression cannot be edited visually without losing information.'))
           return
         }

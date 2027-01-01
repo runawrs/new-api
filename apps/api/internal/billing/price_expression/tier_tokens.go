@@ -18,7 +18,9 @@ func (t TokenParams) WithInclusiveTotals(used map[string]bool) TokenParams {
 		}
 	}
 	raw := t
-	t.inclusive = &raw
+	if mask != 0 {
+		t.inclusive = &raw
+	}
 	t.P, t.C = raw.remainders(mask)
 	return t
 }
@@ -47,6 +49,11 @@ type tierScopes struct {
 	all    int
 	shared int
 	tiers  int
+
+	// Only alternatives in the same conditional ladder are exclusive.
+	// Independent additive tier() calls must keep their shared exclusions.
+	leaves  map[ast.Node]int
+	largest int
 }
 
 func (s *tierScopes) Visit(node *ast.Node) {
@@ -59,6 +66,11 @@ func (s *tierScopes) Visit(node *ast.Node) {
 		}
 		return
 	}
+	if cond, ok := (*node).(*ast.ConditionalNode); ok {
+		s.leaves[cond] = s.leaves[cond.Exp1] + s.leaves[cond.Exp2]
+		s.largest = max(s.largest, s.leaves[cond])
+		return
+	}
 	call, ok := (*node).(*ast.CallNode)
 	if !ok || len(call.Arguments) != 2 {
 		return
@@ -68,6 +80,7 @@ func (s *tierScopes) Visit(node *ast.Node) {
 		return
 	}
 	s.tiers++
+	s.leaves[call] = 1
 	mask := 0
 	var bases []*ast.IdentifierNode
 	ast.Find(call.Arguments[1], func(n ast.Node) bool {
@@ -89,7 +102,7 @@ type tierBasePatcher struct{ scopes *tierScopes }
 
 func (p tierBasePatcher) Visit(node *ast.Node) {
 	id, ok := (*node).(*ast.IdentifierNode)
-	if !ok || p.scopes.tiers < 2 {
+	if !ok || p.scopes.tiers < 2 || p.scopes.largest != p.scopes.tiers {
 		return
 	}
 	s := p.scopes

@@ -46,6 +46,7 @@ import {
   type TierCondition,
 } from '../lib/billing-expr'
 import { formatTokenCountHint } from '../lib/dynamic-price'
+import { tryParseVisualConfig } from '../lib/tier-expr'
 
 type DynamicPricingBreakdownProps = {
   billingExpr: string | null | undefined
@@ -180,7 +181,7 @@ export function DynamicPricingBreakdown({
     return { symbol: '$', rate: 1 }
   }, [currency])
 
-  const { tiers, ruleGroups } = useMemo(() => {
+  const { tiers, ruleGroups, timeCondition } = useMemo(() => {
     const split = splitBillingExprAndRequestRules(expr)
     const parsedTiers = parseTiersFromExpr(split.billingExpr)
     const parsedRules =
@@ -189,6 +190,7 @@ export function DynamicPricingBreakdown({
         : tryParseRequestRuleExpr(split.requestRuleExpr || '')
     return {
       tiers: parsedTiers,
+      timeCondition: tryParseVisualConfig(split.billingExpr)?.tiers[0]?.timeCondition,
       ruleGroups: parsedRules || [],
     }
   }, [expr, requestRules])
@@ -241,6 +243,13 @@ export function DynamicPricingBreakdown({
 
   return (
     <section className={cn('min-w-0', !compact && 'py-3 sm:py-4')}>
+      {timeCondition && (
+        <p className='text-muted-foreground mb-2 break-all text-xs'>
+          {tiers[0]?.label} · {timeCondition === 'deepseekPeak()'
+            ? t('Beijing time, Mon–Fri 09–12 and 14–18. Weekends and Chinese holidays are off-peak.')
+            : timeCondition}
+        </p>
+      )}
       {!compact && (
         <div className='mb-3 flex items-start gap-2 sm:mb-4'>
           <span className='mt-0.5 inline-flex size-6 items-center justify-center rounded-lg bg-amber-100 text-amber-700 shadow-sm dark:bg-amber-500/20 dark:text-amber-300'>

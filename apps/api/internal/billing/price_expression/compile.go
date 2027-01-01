@@ -191,8 +191,9 @@ func compileEntryFromCacheByHash(exprStr, hash string) (*cachedEntry, error) {
 	version, body := ParseExprVersion(exprStr)
 	patcher := &requestRulePatcher{}
 	scopes := &tierScopes{
-		refs:  make(map[*ast.IdentifierNode]int),
-		bases: make(map[*ast.IdentifierNode]int),
+		refs:   make(map[*ast.IdentifierNode]int),
+		bases:  make(map[*ast.IdentifierNode]int),
+		leaves: make(map[ast.Node]int),
 	}
 	prog, err := expr.Compile(body, expr.Env(getCompileEnv(version)),
 		expr.Patch(patcher), expr.Patch(scopes), expr.Patch(tierBasePatcher{scopes}), expr.AsFloat64())

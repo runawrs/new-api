@@ -1,5 +1,6 @@
 {
   "translation": {
+    "Beijing time, Mon–Fri 09–12 and 14–18. Weekends and Chinese holidays are off-peak.": "北京时间周一至周五 09–12 时和 14–18 时为高峰，周末与中国节假日全天为谷价。",
     "Unset": "未设置",
     "Leave extra prices blank to keep inclusive tokens at the base price. Enter 0 to make them free.": "附加单价留空时，已包含在总量中的 Token 按基础价计费。填 0 则免费。",
     "Keep original coefficients (1:1)": "保留原式系数（1:1）",

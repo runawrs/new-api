@@ -19,6 +19,7 @@ type RequestInput struct {
 // which means cache-unaware expressions keep working unchanged.
 type TokenParams struct {
 	inclusive *TokenParams // Original inclusive totals for tier-local token pricing.
+
 	P    float64 // prompt tokens (text) — auto-excludes sub-categories priced separately
 	C    float64 // completion tokens (text) — auto-excludes sub-categories priced separately
 	Len  float64 // total input context length for tier conditions (non-Claude: raw prompt_tokens; Claude: text + cache read + cache creation)
@@ -40,10 +41,10 @@ type RequestRuleTrace struct {
 
 // TraceResult holds side-channel info captured while an expression runs.
 type TraceResult struct {
-	CalendarMissing bool `json:"calendar_missing,omitempty"`
-	MatchedTier  string             `json:"matched_tier"`
-	RequestRules []RequestRuleTrace `json:"request_rules,omitempty"`
-	Cost         float64            `json:"cost"`
+	CalendarMissing bool               `json:"calendar_missing,omitempty"`
+	MatchedTier     string             `json:"matched_tier"`
+	RequestRules    []RequestRuleTrace `json:"request_rules,omitempty"`
+	Cost            float64            `json:"cost"`
 }
 
 // BillingSnapshot captures billing state at pre-consume time. Expression and
@@ -68,7 +69,7 @@ type BillingSnapshot struct {
 
 // TieredResult holds everything needed after running tiered settlement.
 type TieredResult struct {
-	CalendarMissing bool `json:"calendar_missing,omitempty"`
+	CalendarMissing        bool               `json:"calendar_missing,omitempty"`
 	ActualQuotaBeforeGroup float64            `json:"actual_quota_before_group"`
 	ActualQuotaAfterGroup  int                `json:"actual_quota_after_group"`
 	MatchedTier            string             `json:"matched_tier"`
