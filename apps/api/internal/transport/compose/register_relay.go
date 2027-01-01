@@ -214,7 +214,7 @@ func SetRelayRouter(router contract.Engine) {
 }
 
 func registerMjRouterGroup(relayMjRouter contract.Routes) {
-	relayMjRouter.GET("/image/:id", relay.RelayMidjourneyImage)
+	relayMjRouter.GET("/image/:id", security.TokenOrUserAuth(), relay.RelayMidjourneyImage)
 	relayMjRouter.Use(security.TokenAuth(), middleware.Distribute())
 	{
 		relayMjRouter.POST("/submit/action", handler.RelayMidjourney)

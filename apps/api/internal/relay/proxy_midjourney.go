@@ -28,10 +28,14 @@ import (
 )
 
 func RelayMidjourneyImage(c contract.Context) {
-	taskId := c.Param("id")
-	midjourneyTask := taskcap.GetByOnlyMJId(taskId)
-	if midjourneyTask == nil {
-		c.JSON(400, map[string]any{
+	userID := c.GetInt("id")
+	if userID <= 0 {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	midjourneyTask := taskcap.GetByMJId(userID, c.Param("id"))
+	if midjourneyTask == nil || midjourneyTask.ImageUrl == "" {
+		c.JSON(http.StatusNotFound, map[string]any{
 			"error": "midjourney_task_not_found",
 		})
 		return
@@ -93,6 +97,7 @@ func RelayMidjourneyImage(c contract.Context) {
 	if stream == nil {
 		return
 	}
+	stream.SetHeader("Cache-Control", "private, no-store")
 	stream.SetHeader("Content-Type", contentType)
 	// 将图片流式传输到响应体
 	_, err = io.Copy(stream, resp.Body)
