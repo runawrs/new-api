@@ -426,7 +426,7 @@ func RequestWaffoPancakePay(c contract.Context) {
 
 func WaffoPancakeWebhook(c contract.Context) {
 	if !isWaffoPancakeWebhookEnabled() {
-		logger.LogWarn(c.Context(), fmt.Sprintf("Waffo Pancake webhook 被拒绝 reason=webhook_disabled path=%q client_ip=%s", c.RequestURI(), c.ClientIP()))
+		logger.LogWarn(c.Context(), fmt.Sprintf("Waffo Pancake webhook 被拒绝 reason=webhook_disabled path=%q client_ip=%s", c.Path(), c.ClientIP()))
 		_ = c.String(http.StatusForbidden, "webhook disabled")
 		return
 	}
@@ -446,17 +446,17 @@ func WaffoPancakeWebhook(c contract.Context) {
 
 	bodyBytes, err := c.RawBody()
 	if err != nil {
-		logger.LogError(c.Context(), fmt.Sprintf("Waffo Pancake webhook 读取请求体失败 path=%q client_ip=%s error=%q", c.RequestURI(), c.ClientIP(), err.Error()))
+		logger.LogError(c.Context(), fmt.Sprintf("Waffo Pancake webhook 读取请求体失败 path=%q client_ip=%s error=%q", c.Path(), c.ClientIP(), err.Error()))
 		_ = c.String(http.StatusBadRequest, "bad request")
 		return
 	}
 
 	signature := c.Header("X-Waffo-Signature")
-	logger.LogInfo(c.Context(), fmt.Sprintf("Waffo Pancake webhook 收到请求 path=%q client_ip=%s signature=%q body=%q", c.RequestURI(), c.ClientIP(), signature, string(bodyBytes)))
+	logger.LogInfo(c.Context(), fmt.Sprintf("Waffo Pancake webhook 收到请求 path=%q client_ip=%s body_bytes=%d", c.Path(), c.ClientIP(), len(bodyBytes)))
 
 	event, err := VerifyConfiguredWaffoPancakeWebhook(string(bodyBytes), signature)
 	if err != nil {
-		logger.LogWarn(c.Context(), fmt.Sprintf("Waffo Pancake webhook 验签失败 path=%q client_ip=%s signature=%q body=%q error=%q", c.RequestURI(), c.ClientIP(), signature, string(bodyBytes), err.Error()))
+		logger.LogWarn(c.Context(), fmt.Sprintf("Waffo Pancake webhook 验签失败 path=%q client_ip=%s body_bytes=%d", c.Path(), c.ClientIP(), len(bodyBytes)))
 		_ = c.String(http.StatusUnauthorized, "invalid signature")
 		return
 	}

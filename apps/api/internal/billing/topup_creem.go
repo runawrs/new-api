@@ -34,9 +34,9 @@ func generateCreemSignature(payload string, secret string) string {
 // 验证Creem webhook签名
 func verifyCreemSignature(payload string, signature string, secret string) bool {
 	if secret == "" {
-		logger.LogWarn(context.Background(), fmt.Sprintf("Creem webhook secret 未配置 test_mode=%t signature=%q body=%q", CreemTestMode, signature, payload))
+		logger.LogWarn(context.Background(), fmt.Sprintf("Creem webhook secret 未配置 test_mode=%t body_bytes=%d", CreemTestMode, len(payload)))
 		if CreemTestMode {
-			logger.LogInfo(context.Background(), fmt.Sprintf("Creem webhook 验签已跳过 reason=test_mode signature=%q body=%q", signature, payload))
+			logger.LogInfo(context.Background(), fmt.Sprintf("Creem webhook 验签已跳过 reason=test_mode body_bytes=%d", len(payload)))
 			return true
 		}
 		return false
@@ -247,43 +247,40 @@ type CreemWebhookEvent struct {
 
 func CreemWebhook(c contract.Context) {
 	if !isCreemWebhookEnabled() {
-		logger.LogWarn(c.Context(), fmt.Sprintf("Creem webhook 被拒绝 reason=webhook_disabled path=%q client_ip=%s", c.RequestURI(), c.ClientIP()))
+		logger.LogWarn(c.Context(), fmt.Sprintf("Creem webhook 被拒绝 reason=webhook_disabled path=%q client_ip=%s", c.Path(), c.ClientIP()))
 		c.AbortWithStatus(http.StatusForbidden)
 		return
 	}
 
-	// 读取body内容用于打印，同时保留原始数据供后续使用
 	bodyBytes, err := c.RawBody()
 	if err != nil {
-		logger.LogError(c.Context(), fmt.Sprintf("Creem webhook 读取请求体失败 path=%q client_ip=%s error=%q", c.RequestURI(), c.ClientIP(), err.Error()))
+		logger.LogError(c.Context(), fmt.Sprintf("Creem webhook 读取请求体失败 path=%q client_ip=%s error=%q", c.Path(), c.ClientIP(), err.Error()))
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
 
 	// 获取签名头
 	signature := c.Header(CreemSignatureHeader)
-	logger.LogInfo(c.Context(), fmt.Sprintf("Creem webhook 收到请求 path=%q client_ip=%s signature=%q body=%q", c.RequestURI(), c.ClientIP(), signature, string(bodyBytes)))
+	logger.LogInfo(c.Context(), fmt.Sprintf("Creem webhook 收到请求 path=%q client_ip=%s body_bytes=%d", c.Path(), c.ClientIP(), len(bodyBytes)))
 	if signature == "" {
-		logger.LogWarn(c.Context(), fmt.Sprintf("Creem webhook 缺少签名 path=%q client_ip=%s body=%q", c.RequestURI(), c.ClientIP(), string(bodyBytes)))
+		logger.LogWarn(c.Context(), fmt.Sprintf("Creem webhook 缺少签名 path=%q client_ip=%s body_bytes=%d", c.Path(), c.ClientIP(), len(bodyBytes)))
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
 
 	// 验证签名
 	if !verifyCreemSignature(string(bodyBytes), signature, CreemWebhookSecret) {
-		logger.LogWarn(c.Context(), fmt.Sprintf("Creem webhook 验签失败 path=%q client_ip=%s signature=%q body=%q", c.RequestURI(), c.ClientIP(), signature, string(bodyBytes)))
+		logger.LogWarn(c.Context(), fmt.Sprintf("Creem webhook 验签失败 path=%q client_ip=%s body_bytes=%d", c.Path(), c.ClientIP(), len(bodyBytes)))
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
 
-	logger.LogInfo(c.Context(), fmt.Sprintf("Creem webhook 验签成功 path=%q client_ip=%s", c.RequestURI(), c.ClientIP()))
-
-	// 重新设置body供后续的ShouldBindJSON使用
+	logger.LogInfo(c.Context(), fmt.Sprintf("Creem webhook 验签成功 path=%q client_ip=%s", c.Path(), c.ClientIP()))
 
 	// 解析新格式的webhook数据
 	var webhookEvent CreemWebhookEvent
 	if err := c.BindJSON(&webhookEvent); err != nil {
-		logger.LogError(c.Context(), fmt.Sprintf("Creem webhook 解析失败 path=%q client_ip=%s error=%q body=%q", c.RequestURI(), c.ClientIP(), err.Error(), string(bodyBytes)))
+		logger.LogError(c.Context(), fmt.Sprintf("Creem webhook 解析失败 path=%q client_ip=%s error=%q body_bytes=%d", c.Path(), c.ClientIP(), err.Error(), len(bodyBytes)))
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
