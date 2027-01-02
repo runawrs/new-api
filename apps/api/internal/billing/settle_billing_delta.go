@@ -45,6 +45,21 @@ func PreConsumeBilling(c contract.Context, preConsumedQuota int, relayInfo *rela
 // SettleBilling 执行计费结算。如果 RelayInfo 上有 BillingSession 则通过 session 结算，
 // 否则回退到旧的 PostConsumeQuota 路径（兼容按次计费等场景）。
 func SettleBilling(ctx contract.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) error {
+	// Legacy post-delivery charges need the same split as an open session.
+	// PostConsumeQuota remains strict for realtime metering.
+	if relayInfo.Billing == nil && relayInfo.BillingSource == settlecore.BillingSourceSubscription {
+		relayInfo.Billing = &BillingSession{
+			relayInfo:        relayInfo,
+			preConsumedQuota: relayInfo.FinalPreConsumedQuota,
+			funding: &SubscriptionFunding{
+				userId:         relayInfo.UserId,
+				subscriptionId: relayInfo.SubscriptionId,
+				requestId:      relayInfo.RequestId,
+				counterId:      relayInfo.SubscriptionCounterID,
+			},
+		}
+	}
+
 	if relayInfo.Billing != nil {
 		preConsumed := relayInfo.Billing.GetPreConsumedQuota()
 		delta := actualQuota - preConsumed
@@ -82,7 +97,7 @@ func SettleBilling(ctx contract.Context, relayInfo *relaycommon.RelayInfo, actua
 		return nil
 	}
 
-	// 回退：无 BillingSession 时使用旧路径
+	// 回退：钱包仍走原有路径
 	quotaDelta := actualQuota - relayInfo.FinalPreConsumedQuota
 	if quotaDelta != 0 {
 		return PostConsumeQuota(relayInfo, quotaDelta, relayInfo.FinalPreConsumedQuota, true)

@@ -764,3 +764,50 @@ func TestSettle_NonPerCallBilling_AppliesAdaptorAdjustment(t *testing.T) {
 	require.NotNil(t, log)
 	assert.Equal(t, usage.LogTypeRefund, log.Type)
 }
+
+func TestRecalculateSubscriptionOverrunAndRefund(t *testing.T) {
+	truncate(t)
+	const userID, tokenID, channelID, subID = 91, 92, 93, 94
+	seedUser(t, userID, 50)
+	seedToken(t, tokenID, userID, "sub-overrun", 500)
+	seedChannel(t, channelID, false)
+	seedSubscription(t, subID, userID, 1000, 900)
+	seedChargedAccounting(t, userID, channelID, tokenID, 20, 1)
+	task := makeTask(userID, channelID, 20, tokenID, settlecore.BillingSourceSubscription, subID)
+	require.NoError(t, dbx.DB.Create(task).Error)
+	stale := *task
+
+	RecalculateTaskQuota(context.Background(), task, 220, "final usage")
+	require.Equal(t, int64(1000), getSubscriptionUsed(t, subID))
+	require.Equal(t, -50, getUserQuota(t, userID))
+	require.Equal(t, 300, getTokenRemainQuota(t, tokenID))
+	require.Equal(t, 220, getTaskQuota(t, task.ID))
+
+	require.Error(t, taskAdjustFunding(&stale, 200))
+	require.Equal(t, -50, getUserQuota(t, userID))
+	var persisted Task
+	require.NoError(t, dbx.DB.First(&persisted, task.ID).Error)
+	require.Equal(t, int64(100), persisted.PrivateData.SubscriptionWalletOverflow)
+	require.True(t, RefundTaskQuota(context.Background(), &persisted, "refund"))
+	require.Equal(t, 50, getUserQuota(t, userID))
+	require.Equal(t, int64(880), getSubscriptionUsed(t, subID))
+	require.Zero(t, getTaskQuota(t, task.ID))
+}
+
+func TestTaskSettlementUsesReservedQuotaCounter(t *testing.T) {
+	truncate(t)
+	require.NoError(t, dbx.DB.AutoMigrate(&billing.SubscriptionRequestCounter{}))
+	t.Cleanup(func() { dbx.DB.Exec("DELETE FROM subscription_request_counters") })
+	seedUser(t, 91, 500)
+	seedSubscription(t, 94, 91, 0, 10)
+	row := billing.SubscriptionRequestCounter{UserSubscriptionId: 94, Measure: billing.SubscriptionMeasureQuota, Total: 100, Used: 90}
+	require.NoError(t, dbx.DB.Create(&row).Error)
+	task := makeTask(91, 93, 10, 0, settlecore.BillingSourceSubscription, 94)
+	task.PrivateData.SubscriptionCounterID = row.Id
+	require.NoError(t, dbx.DB.Create(task).Error)
+	require.NoError(t, taskAdjustFunding(task, 40))
+	require.NoError(t, dbx.DB.First(&row, row.Id).Error)
+	require.Equal(t, int64(100), row.Used)
+	require.Equal(t, 470, getUserQuota(t, 91))
+	require.Equal(t, int64(10), getSubscriptionUsed(t, 94))
+}

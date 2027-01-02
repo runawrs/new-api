@@ -215,34 +215,8 @@ func (s *SubscriptionFunding) settleQuotaCounter(delta int) (bool, error) {
 		if err := dbx.LockForUpdate(tx).Where("id = ?", s.counterId).First(&row).Error; err != nil {
 			return err
 		}
-		if delta < 0 {
-			release := -int64(delta)
-			if release > row.Used {
-				release = row.Used
-			}
-			row.Used -= release
-			return tx.Save(&row).Error
-		}
-		absorbed := int64(delta)
-		if row.Total > 0 {
-			remain := row.Total - row.Used
-			if remain < 0 {
-				// Defensive: a row over its total (admin/database edit) must not
-				// inflate the wallet overflow with a negative absorbable amount.
-				common.SysError(fmt.Sprintf(
-					"quota-counter row over total: counter=%d used=%d total=%d", row.Id, row.Used, row.Total))
-				remain = 0
-			}
-			if absorbed > remain {
-				absorbed = remain
-			}
-		}
-		row.Used += absorbed
-		if err := tx.Save(&row).Error; err != nil {
-			return err
-		}
-		overflow = int64(delta) - absorbed
-		return nil
+		overflow = settleSubscriptionUsage(row.Total, &row.Used, int64(delta))
+		return tx.Save(&row).Error
 	})
 	if err != nil {
 		return true, err
@@ -278,8 +252,8 @@ func (s *SubscriptionFunding) ReserveExtra(delta int) error {
 				if err := dbx.LockForUpdate(tx).Where("id = ?", s.counterId).First(&row).Error; err != nil {
 					return err
 				}
-				if row.Total > 0 && row.Used+int64(delta) > row.Total {
-					return fmt.Errorf("entitlement row has %d left, need %d", row.Total-row.Used, delta)
+				if int64(delta) > subscriptionRemaining(row.Total, row.Used) {
+					return fmt.Errorf("entitlement row has %d left, need %d", subscriptionRemaining(row.Total, row.Used), delta)
 				}
 				row.Used += int64(delta)
 				return tx.Save(&row).Error

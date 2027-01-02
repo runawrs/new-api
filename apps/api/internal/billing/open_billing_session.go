@@ -358,6 +358,7 @@ func (s *BillingSession) syncRelayInfo() {
 	if sub, ok := s.funding.(*SubscriptionFunding); ok {
 		info.RequestCountBilling = sub.requestKind
 		info.SubscriptionId = sub.subscriptionId
+		info.SubscriptionCounterID = sub.counterId
 		info.SubscriptionPreConsumed = sub.preConsumed + int64(s.extraReserved)
 		info.SubscriptionPostDelta = 0
 		info.SubscriptionWalletOverflow = 0
@@ -368,6 +369,7 @@ func (s *BillingSession) syncRelayInfo() {
 	} else {
 		info.RequestCountBilling = false
 		info.SubscriptionId = 0
+		info.SubscriptionCounterID = 0
 		info.SubscriptionPreConsumed = 0
 		info.SubscriptionWalletOverflow = 0
 	}
