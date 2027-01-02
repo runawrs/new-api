@@ -63,63 +63,50 @@ export function buildAliasPricingUpdates(
   options: UpdateOptionRequest[],
   data: ModelRatioData,
 ): UpdateOptionRequest[] {
-  const price = numberMap(String(optionValue(options, 'ModelPrice') || ''))
-  const ratio = numberMap(String(optionValue(options, 'ModelRatio') || ''))
-  const cache = numberMap(String(optionValue(options, 'CacheRatio') || ''))
-  const createCache = numberMap(String(optionValue(options, 'CreateCacheRatio') || ''))
-  const completion = numberMap(String(optionValue(options, 'CompletionRatio') || ''))
-  const image = numberMap(String(optionValue(options, 'ImageRatio') || ''))
-  const audio = numberMap(String(optionValue(options, 'AudioRatio') || ''))
-  const audioCompletion = numberMap(String(optionValue(options, 'AudioCompletionRatio') || ''))
-  const mode = stringMap(String(optionValue(options, 'billing_setting.billing_mode') || ''))
-  const expr = stringMap(String(optionValue(options, 'billing_setting.billing_expr') || ''))
-  const contextTier = stringMap(String(optionValue(options, 'billing_setting.billing_context_tier') || ''))
-  const contextCallTier = stringMap(String(optionValue(options, 'billing_setting.billing_context_tier_per_call') || ''))
   const name = data.name
-  const setNumber = (target: Record<string, number>, value: string | undefined) => {
-    if (!value) return
-    const parsed = Number(value)
-    if (Number.isFinite(parsed)) target[name] = parsed
+  const updates: UpdateOptionRequest[] = []
+  const numericFields = [
+    ['ModelPrice', data.price],
+    ['ModelRatio', data.ratio],
+    ['CacheRatio', data.cacheRatio],
+    ['CreateCacheRatio', data.createCacheRatio],
+    ['CompletionRatio', data.completionRatio],
+    ['ImageRatio', data.imageRatio],
+    ['AudioRatio', data.audioRatio],
+    ['AudioCompletionRatio', data.audioCompletionRatio],
+  ] as const
+
+  // Each option holds every model. Compare just this alias before serializing.
+  let implicitMode = 'per-token'
+  for (const [key, value] of numericFields) {
+    const map = numberMap(String(optionValue(options, key) || ''))
+    if (key === 'ModelPrice' && map[name] != null) implicitMode = 'per-request'
+    const next = value ? Number(value) : undefined
+    if (map[name] === next) continue
+    if (next === undefined) delete map[name]
+    else if (Number.isFinite(next)) map[name] = next
+    else continue
+    updates.push({ key, value: JSON.stringify(map) })
   }
-  delete price[name]
-  delete ratio[name]
-  delete cache[name]
-  delete createCache[name]
-  delete completion[name]
-  delete image[name]
-  delete audio[name]
-  delete audioCompletion[name]
-  const combined = combineBillingExpr(data.billingExpr || '', data.requestRuleExpr || '')
-  if (combined) expr[name] = combined
-  else delete expr[name]
-  if (data.billingContextTier) contextTier[name] = data.billingContextTier
-  else delete contextTier[name]
-  if (data.billingContextTierPerCall) contextCallTier[name] = data.billingContextTierPerCall
-  else delete contextCallTier[name]
-  mode[name] = data.billingMode || 'per-token'
-  setNumber(price, data.price)
-  setNumber(ratio, data.ratio)
-  setNumber(cache, data.cacheRatio)
-  setNumber(createCache, data.createCacheRatio)
-  setNumber(completion, data.completionRatio)
-  setNumber(image, data.imageRatio)
-  setNumber(audio, data.audioRatio)
-  setNumber(audioCompletion, data.audioCompletionRatio)
-  return [
-    { key: 'ModelPrice', value: JSON.stringify(price, null, 2) },
-    { key: 'ModelRatio', value: JSON.stringify(ratio, null, 2) },
-    { key: 'CacheRatio', value: JSON.stringify(cache, null, 2) },
-    { key: 'CreateCacheRatio', value: JSON.stringify(createCache, null, 2) },
-    { key: 'CompletionRatio', value: JSON.stringify(completion, null, 2) },
-    { key: 'ImageRatio', value: JSON.stringify(image, null, 2) },
-    { key: 'AudioRatio', value: JSON.stringify(audio, null, 2) },
-    { key: 'AudioCompletionRatio', value: JSON.stringify(audioCompletion, null, 2) },
-    { key: 'billing_setting.billing_mode', value: JSON.stringify(mode, null, 2) },
-    { key: 'billing_setting.billing_expr', value: JSON.stringify(expr, null, 2) },
-    { key: 'billing_setting.billing_context_tier', value: JSON.stringify(contextTier, null, 2) },
-    {
-      key: 'billing_setting.billing_context_tier_per_call',
-      value: JSON.stringify(contextCallTier, null, 2),
-    },
-  ]
+
+  const expression = combineBillingExpr(
+    data.billingExpr || '',
+    data.requestRuleExpr || '',
+  )
+  const stringFields = [
+    ['billing_setting.billing_expr', expression],
+    ['billing_setting.billing_context_tier', data.billingContextTier],
+    ['billing_setting.billing_context_tier_per_call', data.billingContextTierPerCall],
+    // Store the payload before switching the active method.
+    ['billing_setting.billing_mode', data.billingMode || implicitMode],
+  ] as const
+  for (const [key, value] of stringFields) {
+    const map = stringMap(String(optionValue(options, key) || ''))
+    const fallback = key === 'billing_setting.billing_mode' ? implicitMode : ''
+    if ((map[name] || fallback) === (value || '')) continue
+    if (value) map[name] = value
+    else delete map[name]
+    updates.push({ key, value: JSON.stringify(map) })
+  }
+  return updates
 }

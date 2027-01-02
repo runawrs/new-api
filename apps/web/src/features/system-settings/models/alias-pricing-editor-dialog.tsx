@@ -59,17 +59,19 @@ export function AliasPricingEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className='flex max-h-[92dvh] flex-col overflow-hidden rounded-lg max-sm:max-h-dvh max-sm:rounded-none sm:max-w-4xl'>
+      <DialogContent className='data-closed:invisible flex max-h-[92dvh] flex-col overflow-hidden rounded-lg max-sm:max-h-dvh max-sm:rounded-none sm:max-w-4xl'>
         <DialogHeader>
           <DialogTitle>{t('Pricing')}</DialogTitle>
           <DialogDescription>{alias}</DialogDescription>
         </DialogHeader>
         <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain'>
-          <ModelPricingEditorPanel
-            ref={panelRef}
-            editData={editData}
-            className='rounded-lg border'
-          />
+          {open && (
+            <ModelPricingEditorPanel
+              ref={panelRef}
+              editData={editData}
+              className='rounded-lg border'
+            />
+          )}
         </div>
         <DialogFooter className='shrink-0'>
           <Button
