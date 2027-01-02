@@ -240,6 +240,7 @@ POST /api/oauth2/disconnect
 POST /api/oauth2/group-keys
 POST /api/oauth2/revoke
 POST /api/oauth2/token
+POST /api/option/billing_preview
 POST /api/option/payment_compliance
 POST /api/option/rest_model_ratio
 POST /api/option/waffo-pancake/pair

@@ -91,15 +91,16 @@ import {
   type VisualConfig,
   type VisualTier,
   createDefaultVisualConfig,
-  evalExprLocally,
-  exprUsesExtraVars,
+  deepSeekFlashExpr,
   generateExprFromVisualConfig,
   getTierCacheMode,
   normalizeVisualConfig,
   normalizeVisualTier,
   tryParseVisualConfig,
 } from '@/features/pricing/lib/tier-expr'
+import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 const PRICE_SUFFIX = '$/1M tokens'
 const CACHE_PRICE_VARS = BILLING_EXTRA_VARS.filter(
@@ -583,7 +584,7 @@ function VisualTierCard({
       ...tier,
       cache_mode: mode,
       cache_create_1h_unit_cost:
-        mode === CACHE_MODE_TIMED ? (tier.cache_create_1h_unit_cost ?? 0) : 0,
+        mode === CACHE_MODE_TIMED ? tier.cache_create_1h_unit_cost : undefined,
     })
   }
 
@@ -591,7 +592,7 @@ function VisualTierCard({
   const outputUnitPrice = unitCostToPrice(tier.output_unit_cost)
   const hasMediaPricing = MEDIA_PRICE_VARS.some((variable) => {
     const fieldKey = variable.tierField as keyof VisualTier
-    return unitCostToPrice((tier[fieldKey] as number | undefined) ?? 0) > 0
+    return tier[fieldKey] != null
   })
   const [mediaOpen, setMediaOpen] = useState(hasMediaPricing)
 
@@ -603,15 +604,22 @@ function VisualTierCard({
     variable: (typeof BILLING_EXTRA_VARS)[number]
   ) => {
     const fieldKey = variable.tierField as keyof VisualTier
-    const value = unitCostToPrice((tier[fieldKey] as number | undefined) ?? 0)
-
+    const value = tier[fieldKey] as number | undefined
     return (
-      <PriceField
-        key={variable.key}
-        label={t(variable.label)}
-        value={value}
-        onChange={(next) => handlePriceChange(fieldKey, priceToUnitCost(next))}
-      />
+      <div key={variable.key} className='w-36 space-y-0.5'>
+        <Label className='text-muted-foreground text-xs'>{t(variable.label)}</Label>
+        <Input
+          type='number'
+          min={0}
+          step='any'
+          value={value ?? ''}
+          placeholder={t('Unset')}
+          onChange={(event) => onChange({
+            ...tier,
+            [fieldKey]: event.target.value === '' ? undefined : Number(event.target.value),
+          })}
+        />
+      </div>
     )
   }
 
@@ -622,7 +630,7 @@ function VisualTierCard({
           <Badge variant='outline'>
             {t('Tier')} {index + 1} / {total}
           </Badge>
-          {tier.conditions.length === 0 && (
+          {!tier.timeCondition && tier.conditions.length === 0 && (
             <Badge variant='secondary'>{t('Fallback tier')}</Badge>
           )}
           <Input
@@ -639,7 +647,7 @@ function VisualTierCard({
           variant='ghost'
           size='icon'
           onClick={onRemove}
-          disabled={total <= 1}
+          disabled={total <= 1 || index === total - 1}
           aria-label={t('Remove tier')}
         >
           <Trash2 className='text-destructive h-4 w-4' />
@@ -654,14 +662,16 @@ function VisualTierCard({
             variant='ghost'
             size='sm'
             onClick={onAddCondition}
-            disabled={tier.conditions.length >= 2}
+            disabled={!!tier.timeCondition || tier.conditions.length >= 2 || (total > 1 && index === total - 1)}
             className='h-7 px-2 text-xs'
           >
             <Plus className='mr-1 h-3 w-3' />
             {t('Add condition')}
           </Button>
         </div>
-        {tier.conditions.length === 0 ? (
+        {tier.timeCondition ? (
+          <code className='block break-all text-xs'>{tier.timeCondition}</code>
+        ) : tier.conditions.length === 0 ? (
           <p className='text-muted-foreground text-xs'>
             {t('Always matches (default tier).')}
           </p>
@@ -685,6 +695,9 @@ function VisualTierCard({
           </span>
         </div>
 
+        <p className='text-muted-foreground text-xs'>
+          {t('Leave extra prices blank to keep inclusive tokens at the base price. Enter 0 to make them free.')}
+        </p>
         <div className='space-y-3'>
           <div className='flex flex-wrap gap-x-4 gap-y-2'>
             <PriceField
@@ -897,7 +910,9 @@ function RawExprEditor({ exprString, onChange }: RawExprEditorProps) {
             {t('Functions')}: <code>tier(name, value)</code>, <code>max</code>,{' '}
             <code>min</code>, <code>ceil</code>, <code>floor</code>,{' '}
             <code>abs</code>, <code>header(name)</code>,{' '}
-            <code>param(path)</code>, <code>has(source, text)</code>
+            <code>param(path)</code>, <code>has(source, text)</code>,{' '}
+            <code>hour(tz)</code>, <code>weekday(tz)</code>,{' '}
+            <code>deepseekPeak()</code>, <code>fixed(usd)</code>
           </div>
         </AlertDescription>
       </Alert>
@@ -1306,6 +1321,7 @@ type PresetSectionProps = {
 function PresetSection({ applyPreset }: PresetSectionProps) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
+  const rate = useSystemConfigStore((state) => state.config.currency.usdExchangeRate)
   const visible = expanded ? PRESET_GROUPS : PRESET_GROUPS.slice(0, 2)
   const hasMore = PRESET_GROUPS.length > 2
 
@@ -1325,6 +1341,33 @@ function PresetSection({ applyPreset }: PresetSectionProps) {
         )}
       </div>
       <div className='space-y-1'>
+        <div className='flex flex-wrap items-center gap-2'>
+          <Badge variant='secondary'>DeepSeek Flash × 0.6</Badge>
+          <Button
+            type='button'
+            size='sm'
+            onClick={() => applyPreset({
+              key: 'deepseek-flash', label: 'DeepSeek Flash', expr: deepSeekFlashExpr(),
+            })}
+          >
+            {t('Keep original coefficients (1:1)')}
+          </Button>
+          {expanded && rate > 0 && Number.isFinite(rate) && rate !== 1 && (
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => applyPreset({
+                key: 'deepseek-flash-converted', label: 'DeepSeek Flash', expr: deepSeekFlashExpr(rate),
+              })}
+            >
+              {t('Convert at {{rate}} CNY per USD', { rate })}
+            </Button>
+          )}
+        </div>
+        <p className='text-xs text-muted-foreground'>
+          {t('Beijing time, Mon–Fri 09–12 and 14–18. Weekends and Chinese holidays are off-peak. Prices use the selected rate at insertion.')}
+        </p>
         {visible.map((presetGroup) => (
           <div
             key={presetGroup.group}
@@ -1364,25 +1407,60 @@ function CostEstimator({ effectiveExpr }: EstimatorProps) {
   const [promptTokens, setPromptTokens] = useState(0)
   const [completionTokens, setCompletionTokens] = useState(0)
   const [extras, setExtras] = useState<ExtraTokenValues>({
-    cacheReadTokens: 0,
-    cacheCreateTokens: 0,
-    cacheCreate1hTokens: 0,
-    imageTokens: 0,
-    imageOutputTokens: 0,
-    audioInputTokens: 0,
-    audioOutputTokens: 0,
+    cr: 0, cc: 0, cc1h: 0, img: 0, img_o: 0, ai: 0, ao: 0,
   })
+  const [semantic, setSemantic] = useState('openai')
+  const [groupRatio, setGroupRatio] = useState(1)
+  const [at, setAt] = useState('')
+  const [timezone, setTimezone] = useState('Asia/Shanghai')
+  const [headers, setHeaders] = useState('')
+  const [body, setBody] = useState('')
+  const [result, setResult] = useState<{
+    tier: string
+    quota: number
+    quota_per_unit: number
+    usd: number
+    at: string
+    length: number
+    calendar_missing: boolean
+  } | null>(null)
+  const [error, setError] = useState('')
+  const [refresh, setRefresh] = useState(0)
 
-  const usesExtras = useMemo(
-    () => exprUsesExtraVars(effectiveExpr),
-    [effectiveExpr]
-  )
-
-  const result = useMemo(
-    () =>
-      evalExprLocally(effectiveExpr, promptTokens, completionTokens, extras),
-    [effectiveExpr, promptTokens, completionTokens, extras]
-  )
+  useEffect(() => {
+    setResult(null)
+    setError('')
+    if (!effectiveExpr.trim()) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const response = await api.post('/api/option/billing_preview', {
+          expression: effectiveExpr,
+          input: promptTokens,
+          output: completionTokens,
+          ...extras,
+          cc1h: semantic === 'anthropic' ? extras.cc1h : 0,
+          semantic,
+          group_ratio: groupRatio,
+          at,
+          timezone,
+          headers: JSON.parse(headers.trim() || '{}'),
+          body,
+        }, { signal: controller.signal, skipErrorHandler: true, skipBusinessError: true })
+        if (controller.signal.aborted) return
+        if (!response.data.success) throw new Error(response.data.message)
+        setResult(response.data.data)
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : String(err))
+        }
+      }
+    }, 350)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [effectiveExpr, promptTokens, completionTokens, extras, semantic, groupRatio, at, timezone, headers, body, refresh])
 
   return (
     <div className='bg-muted/30 space-y-3 rounded-md border p-3'>
@@ -1390,9 +1468,18 @@ function CostEstimator({ effectiveExpr }: EstimatorProps) {
         <h4 className='text-sm font-medium'>{t('Token estimator')}</h4>
         <p className='text-muted-foreground text-xs'>
           {t(
-            'Enter token counts to preview the estimated cost (excluding group multipliers).'
+            'Preview uses the billing engine and group multiplier. Tool fees and response adjustments are excluded.'
           )}
         </p>
+      </div>
+      <div className='flex flex-wrap gap-2'>
+        {['openai', 'anthropic'].map((format) => (
+          <Button key={format} type='button' size='sm'
+            variant={semantic === format ? 'default' : 'outline'}
+            onClick={() => setSemantic(format)}>
+            {format === 'openai' ? t('OpenAI (input includes cache)') : t('Anthropic (input excludes cache)')}
+          </Button>
+        ))}
       </div>
       <div className='grid grid-cols-2 gap-3'>
         <div className='space-y-1'>
@@ -1412,58 +1499,62 @@ function CostEstimator({ effectiveExpr }: EstimatorProps) {
           />
         </div>
       </div>
-      {usesExtras && (
-        <div className='grid grid-cols-2 gap-3'>
+      <div className='grid gap-3 sm:grid-cols-2'>
+        <div>
+          <Label>{t('Group multiplier')}</Label>
+          <DraftNumberInput min={0} step='any' value={groupRatio} onValueChange={setGroupRatio} />
+        </div>
+        <div>
+          <Label>{t('Simulated time (blank for now)')} · {timezone}</Label>
+          <Input type='datetime-local' value={at} onChange={(event) => setAt(event.target.value)} />
+        </div>
+        {at && (
+          <div>
+            <Label>{t('Time zone')}</Label>
+            <Input value={timezone} onChange={(event) => setTimezone(event.target.value)} />
+          </div>
+        )}
+      </div>
+      <details open={/\b(cr|cc|cc1h|img|img_o|ai|ao)\b/.test(effectiveExpr)}>
+        <summary className='cursor-pointer text-sm'>{t('Cache and media tokens')}</summary>
+        <div className='grid grid-cols-2 gap-3 sm:grid-cols-3'>
           {BILLING_EXTRA_VARS.map((variable) => {
-            // BILLING_EXTRA_VARS only contains pricing variables; they are
-            // guaranteed to have a non-null `field` (the `len` condition-only
-            // variable is filtered out). Narrow the type here for safety.
-            if (!variable.field) return null
-            const stateKey = variable.field.replace(
-              'Price',
-              'Tokens'
-            ) as keyof ExtraTokenValues
+            const key = variable.key as keyof ExtraTokenValues
+            if (key === 'cc1h' && semantic !== 'anthropic') return null
             return (
-              <div key={variable.key} className='space-y-1'>
+              <div key={key}>
                 <Label className='text-xs'>{t(variable.shortLabel)}</Label>
-                <DraftNumberInput
-                  min={0}
-                  value={extras[stateKey]}
-                  onValueChange={(value) =>
-                    setExtras((prev) => ({
-                      ...prev,
-                      [stateKey]: value,
-                    }))
-                  }
-                />
+                <DraftNumberInput min={0} value={extras[key]}
+                  onValueChange={(value) => setExtras((prev) => ({ ...prev, [key]: value }))} />
               </div>
             )
           })}
         </div>
-      )}
-      <div
-        className={cn(
-          'rounded-md border p-3 text-sm',
-          result.error
-            ? 'border-destructive/50 bg-destructive/10 text-destructive'
-            : 'border-primary/50 bg-primary/10'
-        )}
-      >
-        {result.error ? (
-          <span>
-            {t('Expression error')}: {result.error}
-          </span>
-        ) : (
-          <div className='flex items-center gap-2'>
-            <span className='font-medium'>
-              {t('Estimated quota cost')}: {result.cost.toLocaleString()}
-            </span>
-            {result.matchedTier && (
-              <Badge variant='outline' className='text-xs'>
-                {t('Hit tier')}: {result.matchedTier}
-              </Badge>
+      </details>
+      <details>
+        <summary className='cursor-pointer text-sm'>{t('Simulated request (JSON, no credentials)')}</summary>
+        <Label>{t('Request headers')}</Label>
+        <Textarea value={headers} onChange={(event) => setHeaders(event.target.value)} />
+        <Label>{t('Request body')}</Label>
+        <Textarea value={body} onChange={(event) => setBody(event.target.value)} />
+      </details>
+      <div className='flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm' aria-live='polite'>
+        <Button size='sm' type='button' variant='outline' onClick={() => setRefresh((n) => n + 1)}>
+          {t('Recalculate')}
+        </Button>
+        {error && <span className='text-destructive'>{error}</span>}
+        {result && (
+          <>
+            <span>{t('Estimated quota cost')}: {result.quota.toLocaleString()} Q (USD {result.usd})</span>
+            {result.quota_per_unit > 0 && (
+              <span className='text-xs text-muted-foreground'>
+                1 USD = {result.quota_per_unit.toLocaleString()} Q
+              </span>
             )}
-          </div>
+            {result.tier && <Badge variant='outline'>{t('Hit tier')}: {result.tier}</Badge>}
+            <span className='text-xs text-muted-foreground'>{result.at} · len = {result.length}</span>
+            {result.calendar_missing && <span className='text-destructive'>{t('Holiday calendar unavailable. Off-peak pricing applied.')}</span>}
+          </>
         )}
       </div>
     </div>
@@ -1510,6 +1601,7 @@ Important: len is NOT affected by auto-exclusion. Tier conditions should use len
 - header(name) — reads a request header
 - param(path) — reads a request body JSON path (gjson syntax)
 - has(source, substr) — substring check
+- deepseekPeak() — Beijing weekday peak, excluding Chinese holidays and weekends
 - hour(tz), minute(tz), weekday(tz), month(tz), day(tz) — time functions, tz is a timezone like "Asia/Shanghai"
 
 ### Price Coefficients
@@ -1644,8 +1736,14 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
   // ladder with `fixed()` prices) must start in raw mode, otherwise the
   // first render emits the empty default expression and the propagation
   // effect overwrites the stored expression before initialization finishes.
+  const canUseVisualRules = useMemo(() => {
+    const groups = tryParseRequestRuleExpr(currentRequestRuleExpr)
+    return groups != null && buildRequestRuleExpr(groups) === currentRequestRuleExpr
+  }, [currentRequestRuleExpr])
   const [editorMode, setEditorMode] = useState<EditorMode>(() =>
-    currentExpr && !tryParseVisualConfig(currentExpr) ? 'raw' : 'visual'
+    (currentExpr && !tryParseVisualConfig(currentExpr)) || !canUseVisualRules
+      ? 'raw'
+      : 'visual'
   )
   const [visualConfig, setVisualConfig] = useState<VisualConfig | null>(() =>
     tryParseVisualConfig(currentExpr)
@@ -1662,11 +1760,11 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
     if (initRef.current) return
     initRef.current = true
     const parsedConfig = tryParseVisualConfig(currentExpr)
-    if (parsedConfig) {
+    if (parsedConfig && canUseVisualRules) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setVisualConfig(parsedConfig)
       setEditorMode('visual')
-    } else if (currentExpr) {
+    } else if (currentExpr || currentRequestRuleExpr) {
       setVisualConfig(null)
       setEditorMode('raw')
     } else {
@@ -1676,16 +1774,11 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
       combineBillingExpr(currentExpr || '', currentRequestRuleExpr || '')
     )
     setRequestRuleGroups(tryParseRequestRuleExpr(currentRequestRuleExpr) || [])
-  }, [currentExpr, currentRequestRuleExpr])
+  }, [currentExpr, currentRequestRuleExpr, canUseVisualRules])
 
   useEffect(() => {
     initRef.current = false
   }, [modelName])
-
-  const canUseVisualRules = useMemo(() => {
-    if (!currentRequestRuleExpr) return true
-    return tryParseRequestRuleExpr(currentRequestRuleExpr) !== null
-  }, [currentRequestRuleExpr])
 
   const effectiveExpr = useMemo(() => {
     if (editorMode === 'visual') {
@@ -1734,12 +1827,15 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
         const { billingExpr, requestRuleExpr: ruleStr } =
           splitBillingExprAndRequestRules(rawExpr)
         const parsed = tryParseVisualConfig(billingExpr)
-        if (parsed) {
-          setVisualConfig(parsed)
-        } else {
-          setVisualConfig(createDefaultVisualConfig())
-        }
         const parsedGroups = tryParseRequestRuleExpr(ruleStr)
+        if (
+          (!parsed && billingExpr.trim()) ||
+          (ruleStr && (!parsedGroups || buildRequestRuleExpr(parsedGroups) !== ruleStr))
+        ) {
+          toast.error(t('This expression cannot be edited visually without losing information.'))
+          return
+        }
+        setVisualConfig(parsed ?? createDefaultVisualConfig())
         setRequestRuleGroups(parsedGroups || [])
         onRequestRuleExprChange(ruleStr)
       } else {
@@ -1879,7 +1975,9 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
         )}
       </div>
 
-      <CostEstimator effectiveExpr={effectiveExpr} />
+      <CostEstimator effectiveExpr={editorMode === 'raw'
+        ? rawExpr
+        : combineBillingExpr(effectiveExpr, buildRequestRuleExpr(requestRuleGroups))} />
     </div>
   )
 })

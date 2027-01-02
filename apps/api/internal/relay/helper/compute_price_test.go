@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/internal/billing"
 	"github.com/QuantumNous/new-api/internal/billing/price_expression"
+	catalogpkg "github.com/QuantumNous/new-api/internal/catalog"
 	ratio_setting "github.com/QuantumNous/new-api/internal/catalog/configure_ratio"
 	"github.com/QuantumNous/new-api/internal/common"
 	relaycommon "github.com/QuantumNous/new-api/internal/relay/common"
@@ -259,4 +260,26 @@ func TestModelPriceHelperRequestBillingRatiosOnlyApplyToFixedPrice(t *testing.T)
 	require.Equal(t, "QuotaFromFloat", clamp.Op)
 	require.Equal(t, common.QuotaClampOverflow, clamp.Kind)
 	require.Nil(t, info.Billing)
+}
+
+func TestAliasRouteContextPerCallUsesFlatPrice(t *testing.T) {
+	ctx, _ := fiberadapter.NewSyntheticContext(httptest.NewRequest(http.MethodPost, "/", nil))
+	ctx.Set("group", "default")
+	info := &relaycommon.RelayInfo{
+		OriginModelName: "alias", UserGroup: "default", UsingGroup: "default",
+		BillingRequestInput: &price_expression.RequestInput{},
+	}
+	pricing := &catalogpkg.ModelAliasRoutePricing{
+		Mode: billing.BillingModeContextTierPerCall,
+		BillingContextTierPerCall: `{"tiers":[{"max_context":100,"price":0.01},{"max_context":0,"price":0.02}]}`,
+	}
+	for _, n := range []int{100, 101} {
+		data, err := modelPriceHelperWithRoutePricing(ctx, info, n, &types.TokenCountMeta{}, pricing)
+		require.NoError(t, err)
+		price := 0.01
+		if n > 100 {
+			price = 0.02
+		}
+		require.Equal(t, common.QuotaRound(price*common.QuotaPerUnit), data.QuotaToPreConsume)
+	}
 }

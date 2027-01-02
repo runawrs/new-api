@@ -1134,13 +1134,35 @@ export function DetailsDialog(props: DetailsDialogProps) {
         {/* Tiered pricing breakdown (when billing_mode is tiered_expr) */}
         {isTieredBilling && other?.expr_b64 && (
           <DetailSection label={t('Dynamic Pricing')}>
-            <DynamicPricingBreakdown
+            {other.pricing_time != null && (
+              <DetailRow label={t('Pricing time')} value={new Date(other.pricing_time * 1000).toLocaleString()} />
+            )}
+            {other.calendar_missing && (
+              <p className='text-destructive'>{t('Holiday calendar unavailable. Off-peak pricing applied.')}</p>
+            )}
+            {other.billing_fallback && (
+              <p className='text-destructive'>
+                {other.billing_fallback === 'preconsume'
+                  ? t('Expression failed. The reserved amount was used.')
+                  : t('Expression failed. The estimated amount was used.')}
+              </p>
+            )}
+            {props.isAdmin && other.estimated_quota != null && (
+              <DetailRow label={t('Estimated quota cost')} value={String(other.estimated_quota)} />
+            )}
+            {props.isAdmin && other.expression_quota != null && (
+              <DetailRow label={t('Expression quota before adjustments')} value={String(other.expression_quota)} />
+            )}
+            {other.crossed_tier && other.estimated_tier && (
+              <DetailRow label={t('Estimated tier')} value={other.estimated_tier} />
+            )}
+            {!other.billing_fallback && <DynamicPricingBreakdown
               compact
               billingExpr={decodeBillingExprB64(other.expr_b64)}
               matchedTierLabel={other.matched_tier}
               requestRules={other.request_rules}
               hideCacheColumns={!hasAnyCacheTokens(other)}
-            />
+            />}
           </DetailSection>
         )}
 

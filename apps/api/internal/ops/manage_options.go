@@ -254,6 +254,21 @@ func UpdateOption(c contract.Context) {
 			})
 			return
 		}
+	case "billing_setting.billing_expr":
+		var expressions map[string]string
+		if err := common.UnmarshalJsonStr(option.Value.(string), &expressions); err != nil || expressions == nil {
+			common.ApiErrorMsg(c, "计费表达式必须是模型名到表达式的 JSON 对象")
+			return
+		}
+		for model, source := range expressions {
+			if strings.TrimSpace(source) == "" {
+				continue
+			}
+			if _, err := price_expression.CompileFromCache(source); err != nil {
+				common.ApiError(c, fmt.Errorf("%s: %w", model, err))
+				return
+			}
+		}
 	case price_expression.ToolPriceOptionKey:
 		err = price_expression.ValidateToolPricesJSON(option.Value.(string))
 		if err != nil {

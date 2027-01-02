@@ -21,43 +21,40 @@ import assert from 'node:assert/strict'
 
 import { parseTiersFromExpr } from '../billing-expr'
 import { getDynamicPriceEntries, getTierBoundLabel } from '../dynamic-price'
-import { evalExprLocally, type ExtraTokenValues } from '../tier-expr'
+import {
+  deepSeekFlashExpr,
+  generateExprFromVisualConfig,
+  tryParseVisualConfig,
+} from '../tier-expr'
 
-const emptyExtraTokens: ExtraTokenValues = {
-  cacheReadTokens: 0,
-  cacheCreateTokens: 0,
-  cacheCreate1hTokens: 0,
-  imageTokens: 0,
-  imageOutputTokens: 0,
-  audioInputTokens: 0,
-  audioOutputTokens: 0,
-}
+const peak = '((hour("Asia/Shanghai") >= 9 && hour("Asia/Shanghai") < 12) || (hour("Asia/Shanghai") >= 14 && hour("Asia/Shanghai") < 18)) ? tier("高峰(9-12/14-18)", p * 1.2 + c * 4.8 + cr * 0.024) : tier("空闲(其余时段)", p * 0.6 + c * 2.4 + cr * 0.012)'
 
-describe('evalExprLocally fixed prices', () => {
-  test('evaluates a fixed-price context ladder and records the matched tier', () => {
-    const result = evalExprLocally(
-      'len <= 100000 ? tier("100K", fixed(0.21)) : tier("default", fixed(0.5376))',
-      50000,
-      0,
-      emptyExtraTokens
-    )
+describe('visual price round trip', () => {
+  test.each([peak, deepSeekFlashExpr(1), deepSeekFlashExpr(7.3), 'tier("base", p * 2 + c * 8 + cr * 0)'])(
+    'preserves %s',
+    (source) => {
+      const config = tryParseVisualConfig(source)
+      assert.ok(config)
+      assert.equal(generateExprFromVisualConfig(config), source)
+    }
+  )
 
-    assert.equal(result.error, null)
-    assert.equal(result.cost, 210000)
-    assert.equal(result.matchedTier, '100K')
+  test('defaults to one site unit per yuan without a second conversion', () => {
+    assert.deepEqual(prices(deepSeekFlashExpr()), [
+      ['高峰', 1.2, 4.8, 0.024],
+      ['谷价', 0.6, 2.4, 0.012],
+    ])
   })
 
-  test('adds a fixed per-request fee to token pricing', () => {
-    const result = evalExprLocally(
-      'tier("base", fixed(0.01) + p * 2 + c * 8)',
-      1000,
-      100,
-      emptyExtraTokens
-    )
+  test('converts Flash prices once, keeping the calendar rule', () => {
+    assert.deepEqual(prices(deepSeekFlashExpr(6)), [
+      ['高峰', 0.2, 0.8, 0.004],
+      ['谷价', 0.1, 0.4, 0.002],
+    ])
+  })
 
-    assert.equal(result.error, null)
-    assert.equal(result.cost, 12800)
-    assert.equal(result.matchedTier, 'base')
+  test('keeps unsupported fixed-price ladders in raw mode', () => {
+    assert.equal(tryParseVisualConfig('len <= 100 ? tier("a", fixed(1)) : tier("b", fixed(2))'), null)
   })
 })
 

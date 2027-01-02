@@ -197,6 +197,13 @@ export interface LogOtherData {
   billing_mode?: string
   expr_b64?: string
   matched_tier?: string
+  pricing_time?: number
+  estimated_tier?: string
+  estimated_quota?: number
+  expression_quota?: number
+  crossed_tier?: boolean
+  calendar_missing?: boolean
+  billing_fallback?: 'preconsume' | 'estimate'
   request_rules?: RequestRuleTrace[]
   reasoning_effort?: string
   image?: boolean

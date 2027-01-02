@@ -53,6 +53,10 @@ func runProgram(prog *vm.Program, requestRules []RequestRuleTrace, params TokenP
 		RequestRules: append([]RequestRuleTrace(nil), requestRules...),
 	}
 	headers := normalizeHeaders(request.Headers)
+	at := request.At
+	if at.IsZero() {
+		at = time.Now()
+	}
 
 	env := map[string]interface{}{
 		"p":     params.P,
@@ -94,6 +98,16 @@ func runProgram(prog *vm.Program, requestRules []RequestRuleTrace, params TokenP
 			}
 			return 1
 		},
+		"_tier_base": func(base float64, mask int, output bool) float64 {
+			if params.inclusive == nil {
+				return base
+			}
+			p, c := params.inclusive.remainders(mask)
+			if output {
+				return c
+			}
+			return p
+		},
 		"header": func(key string) string {
 			return headers[strings.ToLower(strings.TrimSpace(key))]
 		},
@@ -114,11 +128,16 @@ func runProgram(prog *vm.Program, requestRules []RequestRuleTrace, params TokenP
 			}
 			return strings.Contains(fmt.Sprint(source), substr)
 		},
-		"hour":    func(tz string) int { return timeInZone(tz).Hour() },
-		"minute":  func(tz string) int { return timeInZone(tz).Minute() },
-		"weekday": func(tz string) int { return int(timeInZone(tz).Weekday()) },
-		"month":   func(tz string) int { return int(timeInZone(tz).Month()) },
-		"day":     func(tz string) int { return timeInZone(tz).Day() },
+		"deepseekPeak": func() bool {
+			peak, known := deepSeekPeak(at)
+			trace.CalendarMissing = !known
+			return peak
+		},
+		"hour":    func(tz string) int { return timeInZone(at, tz).Hour() },
+		"minute":  func(tz string) int { return timeInZone(at, tz).Minute() },
+		"weekday": func(tz string) int { return int(timeInZone(at, tz).Weekday()) },
+		"month":   func(tz string) int { return int(timeInZone(at, tz).Month()) },
+		"day":     func(tz string) int { return timeInZone(at, tz).Day() },
 		"max":     math.Max,
 		"min":     math.Min,
 		"abs":     math.Abs,
@@ -137,16 +156,16 @@ func runProgram(prog *vm.Program, requestRules []RequestRuleTrace, params TokenP
 	return f, trace, nil
 }
 
-func timeInZone(tz string) time.Time {
+func timeInZone(at time.Time, tz string) time.Time {
 	tz = strings.TrimSpace(tz)
 	if tz == "" {
-		return time.Now().UTC()
+		return at.UTC()
 	}
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
-		return time.Now().UTC()
+		return at.UTC()
 	}
-	return time.Now().In(loc)
+	return at.In(loc)
 }
 
 func normalizeHeaders(headers map[string]string) map[string]string {

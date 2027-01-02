@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/QuantumNous/new-api/internal/billing/price_expression"
 	catalogpkg "github.com/QuantumNous/new-api/internal/catalog"
 	"github.com/QuantumNous/new-api/internal/common"
 	"github.com/QuantumNous/new-api/internal/transport/contract"
@@ -54,6 +55,18 @@ func SaveAliasRoute(c contract.Context) {
 	if err := c.BindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, common.H{"success": false, "message": "invalid request"})
 		return
+	}
+	for _, layer := range input.Layers {
+		for _, member := range layer.Members {
+			price := member.Pricing
+			if price == nil || strings.TrimSpace(price.Mode) != "tiered_expr" {
+				continue
+			}
+			if _, err := price_expression.CompileFromCache(price.BillingExpr); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
 	}
 	if err := catalogpkg.SaveAliasRouteConfig(input); err != nil {
 		c.JSON(http.StatusBadRequest, common.H{"success": false, "message": err.Error()})
