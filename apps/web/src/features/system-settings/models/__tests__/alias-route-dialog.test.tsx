@@ -1,4 +1,4 @@
-import { test } from 'bun:test'
+import { mock, test } from 'bun:test'
 import assert from 'node:assert/strict'
 
 import { resetSharedDomWindow } from '@/test-utils/happy-dom-env'
@@ -9,6 +9,9 @@ const { createInstance } = await import('i18next')
 const { I18nextProvider, initReactI18next } = await import('react-i18next')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { api } = await import('@/lib/api')
+
+// The unrelated metadata tab imports the browser-only icon picker.
+mock.module('../alias-basic-tab', () => ({ AliasBasicTab: () => null }))
 const { AliasRouteDialog } = await import('../alias-route-dialog')
 
 function button(label: string, scope: ParentNode = document) {
@@ -54,7 +57,13 @@ test('pricing confirms locally and alias save closes before the options refresh'
     } else if (url === '/api/channel' || url === '/api/vendors/') {
       data = { items: [] }
     }
-    return { config, status: 200, statusText: 'OK', headers: {}, data: { success: true, data } }
+    return {
+      config,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      data: { success: true, data },
+    }
   }
 
   try {
@@ -74,12 +83,17 @@ test('pricing confirms locally and alias save closes before the options refresh'
     })
     await act(async () => button('Mapping').click())
     await act(async () => button('Pricing').click())
-    const input = document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')
+    const input = document.querySelector<HTMLInputElement>(
+      'input[inputmode="decimal"]',
+    )
     assert.ok(input)
     const editor = input.closest('[data-slot="dialog-content"]')
     assert.ok(editor)
     await act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      const setValue = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set
       assert.ok(setValue)
       setValue.call(input, '8')
       input.dispatchEvent(new Event('input', { bubbles: true }))
